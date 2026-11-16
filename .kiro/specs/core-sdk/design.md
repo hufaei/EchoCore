@@ -280,6 +280,7 @@ Additional rules:
 - The parser reads own enumerable keys only and builds fresh objects and arrays. A `__proto__` key from `JSON.parse` is an own key and is reported as unknown.
 - The parser accepts already-parsed JSON. Reading and size-limiting the file is the app's job; apps should refuse files above 5 MB before calling `JSON.parse`.
 - Error messages are plain English sentences that name the expected value, for example `x must be a number between 0 and 40`.
+- String lengths (ids, tags, `meta.name`, `meta.source`) are counted in UTF-16 code units, as `String.prototype.length` reports them.
 
 ### Canonical serialization
 

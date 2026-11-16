@@ -1,6 +1,6 @@
 # Tasks: core-sdk
 
-Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, tests are written first and must fail for the expected reason before the implementation exists. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
+Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, every group ships with tests, written before or alongside the implementation and derived from the spec rather than from the code. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
 
 References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
 
