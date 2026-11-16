@@ -4,7 +4,7 @@ Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acous
 
 Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
 
-> **Status:** planning. Kiro steering, agents, and skills are in place, and the product direction is agreed. Specs and code come next; the commands below become available once the workspace is scaffolded.
+> **Status:** early development. The [`core-sdk` spec](.kiro/specs/core-sdk/) is written and the pnpm workspace is scaffolded: `pnpm install`, `pnpm test`, and `pnpm typecheck` work, and `@echocore/core` currently exports only `normalizeAngle`. The apps do not exist yet, so their `dev` commands below are targets.
 
 ## What is in this repository
 
@@ -58,7 +58,13 @@ A separate public repository. A Kiro Crew App that turns SVG floor plans (and la
   | `reviewer` | Read-only review for functional bugs, minimal implementation (`jl-ponytail`), and test value (`jl-test-philosophy`). |
 
 - **Skills** (`.kiro/skills/`) are vendored from [hufaei/my-skills](https://github.com/hufaei/my-skills), covering documentation, testing philosophy, minimal implementation, UI and motion design, and sub-agent driven development.
-- **Hooks** (`.kiro/hooks/`) are added once the toolchain exists.
+- **Hooks** (`.kiro/hooks/`):
+
+  | Hook | Trigger | Action |
+  | --- | --- | --- |
+  | `check-after-spec-task` | A spec task completes | `pnpm check` (typecheck, then tests) |
+  | `guard-dangerous-commands` | Before a shell command | Blocks force pushes, hard resets, forced cleans and branch deletes, and recursive deletes until the owner approves |
+  | `core-tests-on-save` | A file under `packages/core/src/` is saved | Core tests only |
 
 ## Documents
 

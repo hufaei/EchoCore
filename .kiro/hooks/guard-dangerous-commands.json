@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Ask before destructive commands",
+      "trigger": "PreToolUse",
+      "description": "Blocks force pushes, hard resets, forced cleans, forced branch deletes, discarding all working-tree changes, recursive forced deletes, and cmd-style recursive deletes (/s). The agent must stop and ask the owner, who runs approved commands manually. The guard does not parse quoting, so a blocked command quoted inside another command (for example in a commit message) is blocked too; write such messages to a file and use git commit -F. Self-test: node .kiro/hooks/scripts/guard-dangerous-commands.mjs --self-test",
+      "matcher": "pwsh|bash|shell",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/hooks/scripts/guard-dangerous-commands.mjs",
+        "timeout": 10
+      }
+    }
+  ]
+}

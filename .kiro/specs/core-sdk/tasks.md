@@ -1,0 +1,108 @@
+# Tasks: core-sdk
+
+Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, tests are written first and must fail for the expected reason before the implementation exists. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
+
+References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
+
+- [x] 1. Monorepo scaffold
+  - [x] 1.1 Create the root workspace
+    - Root `package.json`: `private: true`, `type: "module"`, `packageManager` pinned to the installed pnpm version, `engines.node: ">=22"`.
+    - Root scripts: `test` = `pnpm -r test`, `typecheck` = `pnpm -r typecheck`, `build` = `pnpm -r build`, `check` = `pnpm typecheck && pnpm test`. No bash-only syntax.
+    - `pnpm-workspace.yaml` with `packages/*` and `apps/*`.
+    - `tsconfig.base.json`: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `module` and `moduleResolution` `NodeNext`, `target` `ES2022`, `lib` `["ES2022", "DOM"]`, `skipLibCheck`.
+    - _Requirements: R1.1, R1.2, R1.3_
+  - [x] 1.2 Create the `@echocore/core` package
+    - `packages/core/package.json`: name `@echocore/core`, version `0.0.0`, `type: "module"`, `license: "MIT"`, `sideEffects: false`, `exports["."]` with `types` `./dist/index.d.ts` and `import` `./dist/index.js`, `files: ["dist"]`, `publishConfig.access: "public"`, `repository` pointing at `packages/core` of this repository.
+    - Scripts: `build` = `tsc -p tsconfig.build.json`, `typecheck` = `tsc --noEmit`, `test` = `vitest --run`.
+    - Dev dependencies only: `typescript`, `vitest`, `fast-check`, at the latest stable versions, locked by `pnpm-lock.yaml`.
+    - `tsconfig.json` (extends the base, includes `src` and `test`, `noEmit`) and `tsconfig.build.json` (includes `src` only, `rootDir` `src`, `outDir` `dist`, declarations on).
+    - A copy of the root `LICENSE` in `packages/core/`.
+    - _Requirements: R1.3, R1.4, R1.5, R1.7_
+  - [x] 1.3 Implement `normalizeAngle` test-first as the smoke test
+    - Write `test/angle.property.test.ts` for Property 1 first and confirm it fails against a stub that returns its input.
+    - Implement `src/angle.ts` per the design algorithm, with TSDoc, and export it from `src/index.ts`.
+    - _Requirements: R2.3, R10.1, R10.2_
+    - _Properties: 1_
+  - [x] 1.4 Checkpoint: verify the workspace
+    - `pnpm install`, `pnpm test`, and `pnpm typecheck` pass.
+    - `pnpm build` emits `packages/core/dist/index.js` and `packages/core/dist/index.d.ts`.
+    - `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, and `LICENSE`.
+    - _Requirements: R1.6_
+
+- [ ] 2. Scene model and parsing
+  - [ ] 2.1 Define the scene types in `src/scene.ts` with TSDoc and units
+    - _Requirements: R2.1, R2.2, R2.4, R2.6, R2.7_
+  - [ ] 2.2 Write the scene format tests
+    - `test/scene-format.property.test.ts`: Property 2 (round trip) and Property 3 (invalid scenes rejected), with a shared valid-scene generator in `test/arbitraries.ts`.
+    - `test/scene-format.test.ts`: the product brief sample, readable messages, list limits, the 50-error cap, `-0`, and `__proto__`.
+    - _Requirements: R3, R4_
+    - _Properties: 2, 3_
+  - [ ] 2.3 Implement `parseScene`, `serializeScene`, and `SCENE_LIMITS` in `src/scene-format.ts`
+    - Follow the validation table and canonical key order in the design. Build fresh objects; never return input references.
+    - _Requirements: R3.1 to R3.16, R4.1 to R4.3_
+  - [ ] 2.4 Export the scene API from `src/index.ts` with TSDoc
+    - _Requirements: R10.1, R10.2_
+  - [ ] 2.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+
+- [ ] 3. Ray probing and occlusion
+  - [ ] 3.1 Write the probing and occlusion tests
+    - `test/probe.property.test.ts`: Properties 4, 5, 6, 7, and 8 (probe and `wallsBetween` part). The Property 4 oracle is written independently of `src/geometry.ts`.
+    - `test/occlusion.property.test.ts`: Property 9.
+    - `test/probe.test.ts` and `test/occlusion.test.ts`: the corner example, parallel ray, origin on a wall, closed box with 16 bounces, fan angles, shared corner counts 2, endpoint on a wall's line counts 0, `from === to`.
+    - _Requirements: R5, R6_
+    - _Properties: 4, 5, 6, 7, 8, 9_
+  - [ ] 3.2 Implement `src/geometry.ts` (internal vector helpers, intersection, orientation)
+    - _Requirements: R5.3, R5.4, R6.1_
+  - [ ] 3.3 Implement `probe` in `src/probe.ts` with options validation
+    - _Requirements: R5.1 to R5.9_
+  - [ ] 3.4 Implement `wallsBetween` in `src/occlusion.ts` with canonical endpoint order
+    - _Requirements: R6.1 to R6.3_
+  - [ ] 3.5 Export the probing API from `src/index.ts` with TSDoc
+    - _Requirements: R10.1, R10.2_
+  - [ ] 3.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+
+- [ ] 4. Spatial mapping
+  - [ ] 4.1 Write the spatial mapping tests
+    - `test/spatial.property.test.ts`: Properties 10, 11, 12, and 13.
+    - Extend the Property 8 test to cover `spatialize`.
+    - `test/spatial.test.ts`: `createTuning` rejects each out-of-range field; rear dulling lowers the cutoff.
+    - _Requirements: R7_
+    - _Properties: 8, 10, 11, 12, 13_
+  - [ ] 4.2 Implement `relativeBearing`, `spatialize`, `DEFAULT_TUNING`, and `createTuning` in `src/spatial.ts`
+    - Use the formulas and default values in the design; cite ADR-0001 in the module TSDoc.
+    - _Requirements: R7.1 to R7.9_
+  - [ ] 4.3 Export the spatial API from `src/index.ts` with TSDoc
+    - _Requirements: R10.1, R10.2_
+  - [ ] 4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+
+- [ ] 5. Audio adapter
+  - [ ] 5.1 Write the audio helper tests
+    - `test/audio-space.property.test.ts`: Property 14.
+    - `test/voice-pool.test.ts`: the 17th sound steals the oldest one-shot, all loops refuses, a released slot is reused, `startLoop` with a playing id updates it.
+    - `test/audio-space.test.ts`: heading north, an emitter to the east maps to positive audio `x`.
+    - _Requirements: R8.4, R8.5, R8.6_
+    - _Properties: 14_
+  - [ ] 5.2 Implement `src/voice-pool.ts` and `src/audio-space.ts`
+    - _Requirements: R8.4, R8.5, R8.6_
+  - [ ] 5.3 Implement `createAudioEngine` in `src/audio-engine.ts`
+    - Master gain, limiter, and the fixed 0.5 output trim after the limiter, HRTF panners with `rolloffFactor = 0`, one-shots and loops, legacy listener API fallback, dispose. No math beyond unit conversion.
+    - _Requirements: R8.1 to R8.8_
+  - [ ] 5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule
+    - _Requirements: R8.1, R10.1, R10.2_
+  - [ ] 5.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design
+
+- [ ] 6. Sonar renderer and core README
+  - [ ] 6.1 Write the renderer helper tests
+    - `test/sonar-schedule.test.ts`: reveal time equals distance / speed, opacity stays in `[0, 1]`, pulse end time.
+    - `test/view.test.ts`: ahead maps up, positive bearing maps right, the edge cue for bearing `PI / 2` is on the right border.
+    - _Requirements: R9.2, R9.4, R9.5_
+  - [ ] 6.2 Implement `src/sonar-schedule.ts` and `src/view.ts`
+    - _Requirements: R9.2, R9.4, R9.5_
+  - [ ] 6.3 Implement `createSonarRenderer` in `src/sonar-renderer.ts`
+    - Rings, hit points, wall trails, direction cues, reduced motion, `requestAnimationFrame` lifecycle.
+    - _Requirements: R9.1 to R9.7_
+  - [ ] 6.4 Export the renderer API from `src/index.ts` with TSDoc
+    - _Requirements: R10.1, R10.2_
+  - [ ] 6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a "hello echo" example that parses a scene, probes it, and spatializes an emitter
+    - _Requirements: R10.3_
+  - [ ] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @echocore/core pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design

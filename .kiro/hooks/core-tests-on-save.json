@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run core tests on core source save",
+      "trigger": "PostFileSave",
+      "description": "When a file under packages/core/src/ is saved, run only the @echocore/core tests (vitest --run).",
+      "matcher": "packages[\\\\/]core[\\\\/]src[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "pnpm --filter @echocore/core test",
+        "timeout": 120
+      }
+    }
+  ]
+}

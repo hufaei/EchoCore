@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Typecheck and test after a spec task",
+      "trigger": "PostTaskExec",
+      "description": "When a spec task is marked completed, run `pnpm check` (workspace typecheck, then tests). A failure is reported back to the agent.",
+      "action": {
+        "type": "command",
+        "command": "pnpm check",
+        "timeout": 300
+      }
+    }
+  ]
+}
