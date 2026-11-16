@@ -1,0 +1,86 @@
+# EchoCore v2
+
+Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acoustic ray probing, binaural spatial audio, and sonar-style visuals in the browser, plus two very different apps built on the same skeleton.
+
+Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
+
+> **Status:** planning. Kiro steering, agents, and skills are in place, and the product direction is agreed. Specs and code come next; the commands below become available once the workspace is scaffolded.
+
+## What is in this repository
+
+| Path | What it is |
+| --- | --- |
+| `packages/core` | `@echocore/core`, the shared skeleton SDK |
+| `apps/sonar-sight` | SonarSight, an accessibility tool for hearing charts and previewing buildings |
+| `apps/echo-crypt` | EchoCrypt, a stealth-horror escape game played mostly by ear |
+| `.kiro/` | Specs, steering, custom agents, skills, and hooks used to build the project |
+
+## The skeleton: `@echocore/core`
+
+The core knows three things: **walls**, **emitters** (sound sources), and a **listener**. It contains no business or game rules. On top of those three concepts it provides:
+
+- **2D acoustic ray probing.** Rays cast from the listener measure reflection distances off walls and occlusion between each emitter and the listener.
+- **3D binaural audio.** The browser's native Web Audio HRTF panner renders left, right, front, and back, and occluded emitters sound muffled through walls.
+- **Sonar visuals.** Pulse rings expand across a dark `<canvas>` and briefly outline walls they hit, so the spatial layout is readable with the sound off.
+
+The core has zero runtime dependencies. It also defines the versioned `.echocore.json` scene format that the apps and the companion Crew App share.
+
+## Apps
+
+### SonarSight
+
+A minimal, fully keyboard-operable lab tool with a one-key blackout mode for blind testing.
+
+- **Hear a chart (stretch goal).** Load stock, ECG, or custom CSV data and scan it with the arrow keys. Pitch follows the value, stereo pan follows the position, and threshold crossings sound an alert from the matching direction.
+- **Preview a building (MVP).** Load a floor plan of a hospital lobby, subway station, or mall, or import a `.echocore.json` scene. Walk and turn a virtual listener: walls ahead return crisp echoes, while exits, escalators, and hazards hum quietly through walls from their real direction.
+
+### EchoCrypt
+
+A dark, minimal stealth-horror game. No login, three hand-designed levels.
+
+The screen is almost fully black. Press Space to clap and a cyan sonar ripple reveals walls, keys, and doors for about 1.5 seconds. Clapping and running fill a noise meter that draws blind wraiths toward you. Listen through headphones to track them through walls, sneak along walls, or throw stones to lure them away, then find the key and escape.
+
+## Companion Crew App: `echocore-map-scout`
+
+A separate public repository. A Kiro Crew App that turns SVG floor plans (and later raw CSV tables) into `.echocore.json` scene packages (walls, exits, anomalous data points) that SonarSight imports directly. Link to be added.
+
+## How Kiro is used
+
+- **Specs** constrain the public interface of the core and each app (`.kiro/specs/`).
+- **Property-based tests** (Vitest + fast-check) check the core's math invariants: ray probes always terminate, gains stay inside a safe range, stereo pan never inverts left and right, and results are unchanged when the whole scene moves rigidly.
+- **Steering** (`.kiro/steering/`) records the product, stack, structure, conventions, workflow, and testing rules, plus file-scoped rules for the core and each app.
+- **Custom agents** (`.kiro/agents/`):
+
+  | Agent | Role |
+  | --- | --- |
+  | `dev-planner` | Turns spec tasks into briefs and dispatches them to sub-agents. Never writes code. |
+  | `test-writer` | Writes property and example tests following `jl-test-philosophy`. Edits test files only. |
+  | `reviewer` | Read-only review for functional bugs, minimal implementation (`jl-ponytail`), and test value (`jl-test-philosophy`). |
+
+- **Skills** (`.kiro/skills/`) are vendored from [hufaei/my-skills](https://github.com/hufaei/my-skills), covering documentation, testing philosophy, minimal implementation, UI and motion design, and sub-agent driven development.
+- **Hooks** (`.kiro/hooks/`) are added once the toolchain exists.
+
+## Documents
+
+- [Product brief](docs/product-brief.md): the detailed product definition, including controls, mechanics, wireframes, and the demo plan.
+- [Concept review](docs/concept-review.md): risks, recommendations, scope priorities, and decisions.
+- [Architecture decision records](docs/adr/README.md).
+
+## Getting started
+
+Requirements: Node.js 22 or later, pnpm, and headphones.
+
+```sh
+pnpm install
+pnpm test
+pnpm --filter @echocore/sonar-sight dev
+pnpm --filter @echocore/echo-crypt dev
+```
+
+## Tech stack
+
+TypeScript (strict, ESM), pnpm workspaces, Vite, Canvas 2D, Web Audio API, Vitest, fast-check. No UI framework and no backend.
+
+## License
+
+[MIT](LICENSE). Vendored skills under `.kiro/skills/` keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
