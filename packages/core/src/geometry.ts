@@ -1,0 +1,101 @@
+/**
+ * Internal 2D geometry for probing and occlusion. Not exported from `index.ts`.
+ *
+ * Lengths are in meters. Tolerances follow the core-sdk design ("Ray/segment intersection").
+ */
+import type { Vec2 } from './scene.js';
+
+/** A ray is parallel to a wall when `|cross(D, E)| <= PARALLEL_TOLERANCE * |E|`. */
+const PARALLEL_TOLERANCE = 1e-9;
+/** Slack on the wall parameter `u`, so that wall endpoints count as hits. */
+const ENDPOINT_SLACK = 1e-9;
+
+/** The z component of the cross product `(ax, ay) x (bx, by)`. */
+function cross(ax: number, ay: number, bx: number, by: number): number {
+  return ax * by - ay * bx;
+}
+
+/**
+ * Distance along a ray to a wall, or `Infinity` when the ray misses it.
+ *
+ * Takes scalars and returns a scalar, so the per-wall inner loop of `probe` allocates nothing.
+ *
+ * @param px - Ray origin `x`, in meters.
+ * @param py - Ray origin `y`, in meters.
+ * @param dx - Unit ray direction `x`.
+ * @param dy - Unit ray direction `y`.
+ * @param a - Wall start, in meters.
+ * @param b - Wall end, in meters.
+ * @param tMin - Smallest accepted distance, in meters.
+ * @param tMax - Largest accepted distance, in meters.
+ * @returns The ray parameter `t` in `[tMin, tMax]` (meters, because the direction is unit length),
+ *   never `-0`; or `Infinity` for no hit, a parallel wall, or a collinear overlap.
+ */
+export function rayWallDistance(
+  px: number,
+  py: number,
+  dx: number,
+  dy: number,
+  a: Vec2,
+  b: Vec2,
+  tMin: number,
+  tMax: number,
+): number {
+  const ex = b.x - a.x;
+  const ey = b.y - a.y;
+  const denom = cross(dx, dy, ex, ey);
+  if (Math.abs(denom) <= PARALLEL_TOLERANCE * Math.hypot(ex, ey)) return Infinity;
+  const apx = a.x - px;
+  const apy = a.y - py;
+  const t = cross(apx, apy, ex, ey) / denom;
+  const u = cross(apx, apy, dx, dy) / denom;
+  if (u < -ENDPOINT_SLACK || u > 1 + ENDPOINT_SLACK || t < tMin || t > tMax) return Infinity;
+  return t + 0; // `-0 + 0` is `0`
+}
+
+/**
+ * Unit normal of the wall from `a` to `b`, facing a ray with direction `(dx, dy)`.
+ *
+ * @returns A unit vector `n` with `dot(n, (dx, dy)) < 0` for any non-parallel direction. Components are never `-0`.
+ */
+export function facingNormal(a: Vec2, b: Vec2, dx: number, dy: number): Vec2 {
+  const ex = b.x - a.x;
+  const ey = b.y - a.y;
+  const length = Math.hypot(ex, ey);
+  const flip = -ey * dx + ex * dy > 0 ? -1 : 1;
+  return { x: (flip * -ey) / length + 0, y: (flip * ex) / length + 0 };
+}
+
+/**
+ * Mirrors a direction about a unit normal: `R = D - 2 * dot(D, n) * n`, renormalized.
+ *
+ * @returns The reflected unit direction.
+ */
+export function reflect(dx: number, dy: number, normal: Vec2): Vec2 {
+  const k = 2 * (dx * normal.x + dy * normal.y);
+  const rx = dx - k * normal.x;
+  const ry = dy - k * normal.y;
+  const length = Math.hypot(rx, ry);
+  return { x: rx / length, y: ry / length };
+}
+
+/**
+ * Orientation of `w` relative to the directed line `u -> v`: `cross(v - u, w - u)`.
+ *
+ * @returns Positive on one side, negative on the other, `0` on the line. Units are square meters.
+ */
+export function orient(u: Vec2, v: Vec2, w: Vec2): number {
+  return cross(v.x - u.x, v.y - u.y, w.x - u.x, w.y - u.y);
+}
+
+/**
+ * Throws when a point argument is not finite. A non-finite point is a programmer error.
+ *
+ * @param label - Names the argument in the message, for example `"probe origin"`.
+ * @throws RangeError when `p.x` or `p.y` is `NaN` or infinite.
+ */
+export function assertFinitePoint(p: Vec2, label: string): void {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+    throw new RangeError(`${label} must have finite x and y in meters, got (${p.x}, ${p.y})`);
+  }
+}
