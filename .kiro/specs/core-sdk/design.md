@@ -281,6 +281,10 @@ Additional rules:
 - The parser accepts already-parsed JSON. Reading and size-limiting the file is the app's job; apps should refuse files above 5 MB before calling `JSON.parse`.
 - Error messages are plain English sentences that name the expected value, for example `x must be a number between 0 and 40`.
 - String lengths (ids, tags, `meta.name`, `meta.source`) are counted in UTF-16 code units, as `String.prototype.length` reports them.
+- A missing required value is reported at the path where the value belongs (for example `format`, `bounds.height`, `walls[0].id`), with the same message as a wrong value. The exception is a missing `version`, which reports `version is missing; this build reads version 1`.
+- A value of the wrong type is reported once at its own path, and its children are not checked. For example, `walls` given as an object gives one error at `walls`, and a `null` point gives one error at `walls[0].a`. Sibling values are still checked.
+- More than 16 `tags` gives one error at `<entity path>.tags`, and the tag items are not checked, like the list limits.
+- A check that depends on other values runs only when those values are valid. The degenerate-wall check needs both endpoints valid (finite and, when the bounds are valid, in range). An invalid id does not take part in the duplicate-id check. A valid id does take part even when other fields of its wall or emitter are invalid, so a later entity reusing it is still reported as a duplicate.
 
 ### Canonical serialization
 
@@ -343,7 +347,9 @@ Floating-point notes:
 - `travelled + (maxDistance - travelled)` can exceed `maxDistance` by one ulp (measured: about 1.6 % of random pairs). Clamping `travelled` with `min` makes every reported hit distance satisfy `distance <= maxDistance` exactly, which is a public contract.
 - A segment's `length` is the ray parameter `t` (or `remaining` for the last segment), not a value recomputed from its endpoints. Summing the lengths of up to 17 segments can still exceed `maxDistance` by a few ulps, so tests compare the sum with a relative tolerance (Property 7).
 
-Worked example (a ray through a corner): walls `w1` from `(0, 0)` to `(10, 0)` and `w2` from `(0, 0)` to `(0, 10)`, origin `(5, 5)`, angle `-3 * PI / 4`. The ray meets both walls at `(0, 0)` with the same `t`, so the first hit is `w1` (listed first) at point `(0, 0)`, distance `5 * sqrt(2)`, normal `(0, 1)`. With `maxBounces = 0` that is the whole result: one segment. With `maxBounces >= 1` the reflected direction is `(-1, 1) / sqrt(2)` (angle `3 * PI / 4`). The reflected segment skips `w1`, and it touches `w2` only at `t = 0`, which is below `tMin`, so `w2` is not hit. The second segment runs to the distance limit with `hit: null`. An exact-corner hit can therefore let a reflected ray leave a closed box. That is acceptable for stylized echoes, is rare with real coordinates, and keeps the result bounded.
+Worked example (a ray through a corner): walls `w1` from `(0, 0)` to `(10, 0)` and `w2` from `(0, 0)` to `(0, 10)`, origin `(5, 5)`, angle `-3 * PI / 4`. In exact arithmetic the ray meets both walls at `(0, 0)` with the same `t`. In floating point, `Math.sin` and `Math.cos` of this angle differ by about one ulp, so `w1` wins by a last-bit smaller `t`. The first hit is `w1` at a point within `1e-6` m of `(0, 0)`, distance `5 * sqrt(2)` (within `1e-6` m), normal `(0, 1)`. With `maxBounces = 0` that is the whole result: one segment. With `maxBounces >= 1` the reflected direction is `(-1, 1) / sqrt(2)` (angle `3 * PI / 4`). The reflected segment skips `w1`, and it touches `w2` only at a `t` of about `1e-15` (exactly `0` in exact arithmetic), which is below `tMin`, so `w2` is not hit. The second segment runs to the distance limit with `hit: null`. An exact-corner hit can therefore let a reflected ray leave a closed box. That is acceptable for stylized echoes, is rare with real coordinates, and keeps the result bounded.
+
+Worked example (an exact tie): walls `w1` from `(10, 0)` to `(10, 5)` and `w2` from `(10, 5)` to `(10, 10)`, origin `(0, 5)`, no fan, `rayCount = 1` (angle `0`). Both walls give `t = 10` exactly (`u = 1` on `w1`, `u = 0` on `w2`), so the first hit is `w1` at `(10, 5)`, distance `10`. With the walls listed in the opposite order, the first hit is `w2`. This is the case that exercises the tie rule.
 
 ### Options validation
 
@@ -594,7 +600,7 @@ _Requirements: R8.4, R7.5_
 | Module | Cases |
 | --- | --- |
 | scene format | The product brief sample parses; each error message is readable; `walls` over the limit gives one error; at most 50 errors; `-0` becomes `0`; `__proto__` key is rejected |
-| probe | The corner example above; a ray along a wall (parallel, no hit); origin on a wall; a closed box with `maxBounces = 16`; fan angles for `rayCount = 1` and `rayCount = 3` |
+| probe | The corner example above; the exact-tie example in both wall orders; a ray along a wall (parallel, no hit); origin on a wall; a closed box with `maxBounces = 16`; fan angles for `rayCount = 1` and `rayCount = 3` |
 | occlusion | Through a shared corner counts 2; endpoint on a wall's line counts 0; `from === to` gives 0 |
 | spatial | `createTuning` rejects each out-of-range field; behind the listener lowers the cutoff |
 | voice pool | 17th sound steals the oldest one-shot; all loops refuses; a released slot is reused |
