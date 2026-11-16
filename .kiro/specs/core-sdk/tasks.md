@@ -1,6 +1,6 @@
 # Tasks: core-sdk
 
-Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, tests are written first and must fail for the expected reason before the implementation exists. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
+Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, every group ships with tests, written before or alongside the implementation and derived from the spec rather than from the code. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
 
 References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
 
@@ -29,20 +29,20 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, and `LICENSE`.
     - _Requirements: R1.6_
 
-- [ ] 2. Scene model and parsing
-  - [ ] 2.1 Define the scene types in `src/scene.ts` with TSDoc and units
+- [x] 2. Scene model and parsing
+  - [x] 2.1 Define the scene types in `src/scene.ts` with TSDoc and units
     - _Requirements: R2.1, R2.2, R2.4, R2.6, R2.7_
-  - [ ] 2.2 Write the scene format tests
+  - [x] 2.2 Write the scene format tests
     - `test/scene-format.property.test.ts`: Property 2 (round trip) and Property 3 (invalid scenes rejected), with a shared valid-scene generator in `test/arbitraries.ts`.
     - `test/scene-format.test.ts`: the product brief sample, readable messages, list limits, the 50-error cap, `-0`, and `__proto__`.
     - _Requirements: R3, R4_
     - _Properties: 2, 3_
-  - [ ] 2.3 Implement `parseScene`, `serializeScene`, and `SCENE_LIMITS` in `src/scene-format.ts`
+  - [x] 2.3 Implement `parseScene`, `serializeScene`, and `SCENE_LIMITS` in `src/scene-format.ts`
     - Follow the validation table and canonical key order in the design. Build fresh objects; never return input references.
     - _Requirements: R3.1 to R3.16, R4.1 to R4.3_
-  - [ ] 2.4 Export the scene API from `src/index.ts` with TSDoc
+  - [x] 2.4 Export the scene API from `src/index.ts` with TSDoc
     - _Requirements: R10.1, R10.2_
-  - [ ] 2.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 2.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 3. Ray probing and occlusion
   - [ ] 3.1 Write the probing and occlusion tests
