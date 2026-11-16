@@ -47,11 +47,22 @@ function gitRule(args) {
   }
 }
 
-function deleteRule(args) {
-  const recursive = args.some(
+const CMD_DELETE_COMMANDS = new Set(['rd', 'rmdir', 'del', 'erase']);
+
+/** cmd-style `/s` switch, alone or combined (`/s`, `/S`, `/q/s`). */
+const hasCmdRecurse = (args) =>
+  args.some((a) => a.startsWith('/') && a.split('/').slice(1).some((p) => p.toLowerCase() === 's'));
+
+function deleteRule(name, args) {
+  // cmd's `/s` deletes a whole tree. Without `/q` it prompts, but a piped "y" answers
+  // the prompt, so `/s` alone is enough to block.
+  if (CMD_DELETE_COMMANDS.has(name) && hasCmdRecurse(args)) return 'recursive delete (cmd rd/del /s)';
+  // PowerShell switches may be written as `-Force:$true`; strip that suffix first.
+  const flags = args.map((a) => a.replace(/:\$?true$/i, ''));
+  const recursive = flags.some(
     (a) => /^--recursive$/i.test(a) || /^-r(e(c(u(r(se?)?)?)?)?)?$/i.test(a) || (isCluster(a) && /r/i.test(a)),
   );
-  const force = args.some(
+  const force = flags.some(
     (a) => /^--force$/i.test(a) || /^-f(o(r(ce?)?)?)?$/i.test(a) || (isCluster(a) && /f/i.test(a)),
   );
   return recursive && force ? 'recursive forced delete (rm -rf / Remove-Item -Recurse -Force)' : null;
@@ -66,7 +77,7 @@ export function findDangerous(command) {
     const tokens = segment.trim().split(/\s+/).filter(Boolean);
     for (let i = 0; i < tokens.length; i++) {
       const name = tokens[i].toLowerCase().replace(/\.exe$/, '');
-      const rule = name === 'git' ? gitRule(tokens.slice(i + 1)) : DELETE_COMMANDS.has(name) ? deleteRule(tokens.slice(i + 1)) : null;
+      const rule = name === 'git' ? gitRule(tokens.slice(i + 1)) : DELETE_COMMANDS.has(name) ? deleteRule(name, tokens.slice(i + 1)) : null;
       if (rule) return rule;
     }
   }
@@ -115,6 +126,16 @@ function selfTest() {
     'Get-ChildItem x | Remove-Item -Recurse -Force',
     'pnpm build; git reset --hard',
     'pwsh -c "git push --force"',
+    'cmd /c rd /s /q node_modules',
+    'rmdir /s /q dist',
+    'rd /S dist',
+    'del /s /q *.js',
+    'erase /q/s *.tmp',
+    'Remove-Item x -Recurse -Force:$true',
+    'Remove-Item x -Recurse:$true -Force',
+    // Accepted false positive: the guard does not parse quoting, so a destructive
+    // command quoted inside a commit message is blocked too. Use `git commit -F <file>`.
+    'git commit -m "docs: never run rm -rf here"',
   ];
   const allowed = [
     'git push',
@@ -131,6 +152,9 @@ function selfTest() {
     'rm file.txt',
     'Remove-Item file.txt -Force',
     'Remove-Item -Recurse build',
+    'Remove-Item x -Recurse -Force:$false',
+    'rd emptydir',
+    'del /q file.txt',
     'pnpm test',
   ];
   let failures = 0;

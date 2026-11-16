@@ -63,7 +63,7 @@ A separate public repository. A Kiro Crew App that turns SVG floor plans (and la
   | Hook | Trigger | Action |
   | --- | --- | --- |
   | `check-after-spec-task` | A spec task completes | `pnpm check` (typecheck, then tests) |
-  | `guard-dangerous-commands` | Before a shell command | Blocks force pushes, hard resets, forced cleans and branch deletes, and recursive forced deletes until the owner approves |
+  | `guard-dangerous-commands` | Before a shell command | Blocks force pushes, hard resets, forced cleans and branch deletes, and recursive deletes until the owner approves |
   | `core-tests-on-save` | A file under `packages/core/src/` is saved | Core tests only |
 
 ## Documents
