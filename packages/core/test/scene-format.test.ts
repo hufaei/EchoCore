@@ -146,6 +146,16 @@ describe('a __proto__ key from JSON.parse is an unknown key', () => {
   });
 });
 
+test('an unknown key is reported at its full path but quoted and shortened in the message', () => {
+  // The newline and quote sit inside the first 20 code units, so shortening alone cannot remove them.
+  const prefix = 'a\n"b';
+  const key = prefix + 'k'.repeat(5000 - prefix.length);
+  const { message } = errorAt(sample((d) => void (d[key] = 1)), key);
+  expect(message).toMatch(/unknown key/);
+  expect(message).not.toContain('\n');
+  expect(message.length).toBeLessThan(200);
+});
+
 test('the parsed scene shares no objects or arrays with the input', () => {
   const objectsIn = (value: unknown, found = new Set<object>()): Set<object> => {
     if (typeof value === 'object' && value !== null) {

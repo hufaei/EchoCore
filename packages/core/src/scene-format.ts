@@ -154,7 +154,7 @@ function readObject(errors: Errors, value: unknown, path: string, keys: readonly
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return report(errors, path, message);
   const obj = value as Json;
   for (const key of Object.keys(obj)) {
-    if (!keys.includes(key)) report(errors, join(path, key), `unknown key "${key}"; allowed keys are ${keys.join(', ')}`);
+    if (!keys.includes(key)) report(errors, join(path, key), `unknown key ${describe(key)}; allowed keys are ${keys.join(', ')}`);
   }
   return obj;
 }
