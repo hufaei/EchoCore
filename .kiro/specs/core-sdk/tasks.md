@@ -4,26 +4,26 @@ Each top-level group can ship as its own pull request. Inside a group, tasks run
 
 References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
 
-- [ ] 1. Monorepo scaffold
-  - [ ] 1.1 Create the root workspace
+- [x] 1. Monorepo scaffold
+  - [x] 1.1 Create the root workspace
     - Root `package.json`: `private: true`, `type: "module"`, `packageManager` pinned to the installed pnpm version, `engines.node: ">=22"`.
     - Root scripts: `test` = `pnpm -r test`, `typecheck` = `pnpm -r typecheck`, `build` = `pnpm -r build`, `check` = `pnpm typecheck && pnpm test`. No bash-only syntax.
     - `pnpm-workspace.yaml` with `packages/*` and `apps/*`.
     - `tsconfig.base.json`: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `module` and `moduleResolution` `NodeNext`, `target` `ES2022`, `lib` `["ES2022", "DOM"]`, `skipLibCheck`.
     - _Requirements: R1.1, R1.2, R1.3_
-  - [ ] 1.2 Create the `@echocore/core` package
+  - [x] 1.2 Create the `@echocore/core` package
     - `packages/core/package.json`: name `@echocore/core`, version `0.0.0`, `type: "module"`, `license: "MIT"`, `sideEffects: false`, `exports["."]` with `types` `./dist/index.d.ts` and `import` `./dist/index.js`, `files: ["dist"]`, `publishConfig.access: "public"`, `repository` pointing at `packages/core` of this repository.
     - Scripts: `build` = `tsc -p tsconfig.build.json`, `typecheck` = `tsc --noEmit`, `test` = `vitest --run`.
     - Dev dependencies only: `typescript`, `vitest`, `fast-check`, at the latest stable versions, locked by `pnpm-lock.yaml`.
     - `tsconfig.json` (extends the base, includes `src` and `test`, `noEmit`) and `tsconfig.build.json` (includes `src` only, `rootDir` `src`, `outDir` `dist`, declarations on).
     - A copy of the root `LICENSE` in `packages/core/`.
     - _Requirements: R1.3, R1.4, R1.5, R1.7_
-  - [ ] 1.3 Implement `normalizeAngle` test-first as the smoke test
+  - [x] 1.3 Implement `normalizeAngle` test-first as the smoke test
     - Write `test/angle.property.test.ts` for Property 1 first and confirm it fails against a stub that returns its input.
     - Implement `src/angle.ts` per the design algorithm, with TSDoc, and export it from `src/index.ts`.
     - _Requirements: R2.3, R10.1, R10.2_
     - _Properties: 1_
-  - [ ] 1.4 Checkpoint: verify the workspace
+  - [x] 1.4 Checkpoint: verify the workspace
     - `pnpm install`, `pnpm test`, and `pnpm typecheck` pass.
     - `pnpm build` emits `packages/core/dist/index.js` and `packages/core/dist/index.d.ts`.
     - `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, and `LICENSE`.
