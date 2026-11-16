@@ -131,7 +131,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 **User story:** As an app developer, I want a small Web Audio engine, so that spatial sounds are safe, bounded in CPU, and correctly lateralized.
 
 1. THE core SHALL provide `createAudioEngine(options?)`, documented as callable only from a user gesture, which creates or resumes the `AudioContext`.
-2. THE engine SHALL route every voice through one master gain and a `DynamicsCompressorNode` configured as a limiter before the destination.
+2. THE engine SHALL route every voice through one master gain, a `DynamicsCompressorNode` configured as a limiter, and a fixed output trim that cancels the limiter's automatic makeup gain, before the destination.
 3. THE engine SHALL render each voice with a `PannerNode` using `panningModel: "HRTF"`, a low-pass `BiquadFilterNode`, and a gain node driven by the cue.
 4. THE engine SHALL map world `(x, y)` to audio `(x, 0, y)` with listener up vector `(0, 1, 0)` and forward vector `(cos heading, 0, sin heading)`.
 5. THE engine SHALL cap simultaneous voices with a voice pool of 16 by default.

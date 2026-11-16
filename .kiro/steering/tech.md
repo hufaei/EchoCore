@@ -28,7 +28,7 @@ inclusion: always
 - Create or resume the `AudioContext` only from a user gesture (autoplay policy).
 - Spatialization uses `PannerNode` with `panningModel: "HRTF"`. Occlusion uses a low-pass `BiquadFilterNode` plus gain.
 - Cap simultaneous spatial voices with a voice pool (start at 16, then measure).
-- All audio routes through one master chain that ends in a `DynamicsCompressorNode` configured as a limiter.
+- All audio routes through one master chain: a `DynamicsCompressorNode` configured as a limiter, followed by a fixed output trim that cancels the compressor's automatic makeup gain (see the `core-sdk` design).
 - Rendering uses `requestAnimationFrame`. Teardown stops loops and disconnects audio nodes.
 - Respect `prefers-reduced-motion` for decorative motion. Sonar pulses that carry information stay, but may be shortened.
 

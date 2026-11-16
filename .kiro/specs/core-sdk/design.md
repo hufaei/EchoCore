@@ -327,14 +327,20 @@ Among all hit walls the smallest `t` wins. On an exact tie (a corner where two w
 remaining = maxDistance; start = origin; dir = ray direction; travelled = 0; skip = none
 repeat at most maxBounces + 1 times:
   find nearest hit with t in [tMin, remaining], ignoring `skip`
-  if none: push segment (start -> start + remaining * dir, hit null); stop
-  push segment (start -> hit point, hit with distance = travelled + t)
-  travelled += t; remaining -= t
+  if none: push segment (start -> start + remaining * dir, length remaining, hit null); stop
+  travelled = min(maxDistance, travelled + t)
+  push segment (start -> hit point, length t, hit with distance = travelled)
+  remaining = maxDistance - travelled
   if remaining <= 0 or bounces exhausted: stop
   start = hit point; dir = reflect(dir, normal); skip = hit wall
 ```
 
-Each iteration either stops or consumes one bounce, so the loop runs at most `maxBounces + 1` times. The total length is at most `maxDistance` because each segment is at most `remaining`.
+Each iteration either stops or consumes one bounce, so the loop runs at most `maxBounces + 1` times. Each segment is at most `remaining`, so the exact total is at most `maxDistance`.
+
+Floating-point notes:
+
+- `travelled + (maxDistance - travelled)` can exceed `maxDistance` by one ulp (measured: about 1.6 % of random pairs). Clamping `travelled` with `min` makes every reported hit distance satisfy `distance <= maxDistance` exactly, which is a public contract.
+- A segment's `length` is the ray parameter `t` (or `remaining` for the last segment), not a value recomputed from its endpoints. Summing the lengths of up to 17 segments can still exceed `maxDistance` by a few ulps, so tests compare the sum with a relative tolerance (Property 7).
 
 Worked example (a ray through a corner): walls `w1` from `(0, 0)` to `(10, 0)` and `w2` from `(0, 0)` to `(0, 10)`, origin `(5, 5)`, angle `-3 * PI / 4`. The ray meets both walls at `(0, 0)` with the same `t`, so the first hit is `w1` (listed first) at point `(0, 0)`, distance `5 * sqrt(2)`, normal `(0, 1)`. With `maxBounces = 0` that is the whole result: one segment. With `maxBounces >= 1` the reflected direction is `(-1, 1) / sqrt(2)` (angle `3 * PI / 4`). The reflected segment skips `w1`, and it touches `w2` only at `t = 0`, which is below `tMin`, so `w2` is not hit. The second segment runs to the distance limit with `hit: null`. An exact-corner hit can therefore let a reflected ray leave a closed box. That is acceptable for stylized echoes, is rare with real coordinates, and keeps the result bounded.
 
@@ -397,11 +403,13 @@ All formulas are stylized and tunable (ADR-0001). Let `d` be the distance, `b` t
 
 ```text
 voice: AudioBufferSourceNode -> BiquadFilterNode (lowpass) -> GainNode -> PannerNode (HRTF) -> master
-master: GainNode (masterGain) -> DynamicsCompressorNode (limiter) -> destination
+master: GainNode (masterGain) -> DynamicsCompressorNode (limiter) -> GainNode (output trim, 0.5) -> destination
 ```
 
 - Panner: `panningModel = "HRTF"`, `distanceModel = "linear"`, `rolloffFactor = 0`. Distance loudness comes from the cue gain only, so the browser does not attenuate a second time.
-- Limiter: `threshold = -6 dB`, `knee = 0`, `ratio = 20`, `attack = 0.003 s`, `release = 0.25 s`. The level is checked once with a meter (manual checklist).
+- Limiter: `threshold = -6 dB`, `knee = 0`, `ratio = 20`, `attack = 0.003 s`, `release = 0.25 s`.
+- Makeup gain: the Web Audio specification makes `DynamicsCompressorNode` apply an automatic makeup gain of `(1 / curve(1.0)) ^ 0.6`. With the settings above, `curve(0 dBFS) = -6 + 6 / 20 = -5.7 dB`, so the makeup is `0.6 * 5.7 = +3.42 dB`. The compressor alone would therefore output about -2.3 dBFS for a 0 dBFS input and about -1.3 dBFS for a +20 dBFS input (16 loud voices summed), and transients inside the 3 ms attack window pass with the +3.4 dB boost.
+- Output trim: a fixed `GainNode` of `0.5` (-6 dB) after the limiter cancels the makeup and adds headroom. The steady-state ceiling becomes about -8.3 dBFS for a 0 dBFS input and about -7.3 dBFS for +20 dBFS, which leaves about 7 dB of headroom above the steady level for transients. The trim is a constant, not an option. `masterGain` (at most 1) scales the input to the limiter and can only lower these levels. The limiter is not a brick wall: a very loud sum can still overshoot inside the attack window, so the level is checked with a meter (manual checklist).
 - One-shot: start time `currentTime + cue.delaySeconds`, `playbackRate = cue.pitchRatio`, gain `cue.gain`, filter frequency `cue.lowpassHz`. The voice is released on the source's `ended` event.
 - Loop: `loop = true`, started immediately. `updateLoop` ramps gain and filter with `setTargetAtTime` (time constant 0.05 s) to avoid clicks, and moves the panner.
 - `setListener` writes `positionX/Y/Z` and `forwardX/Y/Z`, `upX/Y/Z` from `audio-space.ts`, using `setValueAtTime` when `AudioParam`s are available and the legacy `setPosition` and `setOrientation` otherwise (Firefox).
@@ -486,6 +494,7 @@ Each property gets exactly one property test, tagged `// core-sdk Property N: <n
 
 - Scenes: bounds in `[1, 1000]`; coordinates finite and inside bounds; walls at least `0.01` m long; up to 20 walls and 10 emitters per scene (enough for coverage, fast to run).
 - Angles: any finite double for normalization tests; `[-PI, PI]` and a few multiples of `2 * PI` elsewhere.
+- Probe options: `maxDistance` in `[0.1, 2000]` m, `rayCount` in `[1, 64]`, `maxBounces` in `[0, 16]`.
 - Near-degenerate cases are filtered with `fc.pre` only where a property says so, and the filter tolerance is stated.
 - Generators never produce `-0` for coordinates unless the property is about it.
 
@@ -515,7 +524,7 @@ _Requirements: R5.2, R5.3, R5.4_
 
 ### Property 5: hits lie on walls
 
-For every probe of a valid scene, every hit point is within `1e-6` m of its wall segment, and every hit distance is in `[0, maxDistance]`.
+For every probe of a valid scene, every hit point is within `1e-6` m of its wall segment, and every hit distance is in `[0, maxDistance]` exactly, with no tolerance (the implementation clamps, see "Bounce loop and termination").
 
 _Requirements: R5.3, R5.6_
 
@@ -527,7 +536,7 @@ _Requirements: R5.5_
 
 ### Property 7: bounded termination
 
-For every valid scene, origin, and options with `maxBounces` in `[0, 16]`, every ray has at most `maxBounces + 1` segments and total length at most `maxDistance + 1e-9`. The generator deliberately includes parallel walls, closed boxes, rays aimed at wall endpoints and shared corners, and origins on a wall.
+For every valid scene, origin, and options with `maxBounces` in `[0, 16]`, every ray has at most `maxBounces + 1` segments, and the sum of its segment lengths is at most `maxDistance * (1 + 1e-12)`. The tolerance is relative because the summation error grows with `maxDistance`; `1e-12` covers 17 additions with a large margin. The generator deliberately includes parallel walls, closed boxes, rays aimed at wall endpoints and shared corners, and origins on a wall.
 
 _Requirements: R5.6_
 
@@ -552,6 +561,12 @@ _Requirements: R7.3_
 ### Property 11: mapping monotonicity
 
 For every tuning, listener, bearing, distances `d1 <= d2`, and wall counts `w1 <= w2`, the cue at `(d2, w2)` has gain, low-pass cutoff, and pitch ratio no greater than the cue at `(d1, w1)`, and delay no smaller. Points are placed along one bearing from the listener so that only distance changes.
+
+Floating-point rules, so that the property holds exactly rather than by luck:
+
+- The generated bearing keeps `abs(abs(bearing) - PI / 2) >= 1e-6`. Placing a point and recomputing `p - L` adds rounding of about `1e-13` m at 1000 m coordinates, which could move a bearing generated exactly at `PI / 2` to the other side of the rear-dulling boundary.
+- Generated distances are at least `1e-3` m, so that rounding cannot move the recomputed bearing by more than about `1e-10` rad.
+- The two cues are ordered by the `distance` that `spatialize` returns, not by the generated `d1` and `d2`, because `hypot` can swap two distances that differ by a few ulps. Gain, delay, and pitch are functions of that returned distance, and the cutoff depends only on the side of the boundary and on `w`.
 
 _Requirements: R7.4_
 
@@ -595,7 +610,7 @@ Browser behavior is checked by hand, per `testing.md`, in the latest Chrome, Edg
 - [ ] No audio and no `AudioContext` warning before the first click or key press.
 - [ ] Facing north, an emitter to the east is heard on the right; after turning 180 degrees it is on the left.
 - [ ] An emitter behind one wall sounds quieter and duller than with a clear path.
-- [ ] Twenty one-shots fired at once play without glitches, and a level meter shows the master output below -1 dBFS.
+- [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -8 dBFS or lower.
 - [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing.
 - [ ] `dispose` silences everything; the browser's media indicator turns off when the engine created the context.
 

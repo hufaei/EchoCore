@@ -7,7 +7,7 @@ fileMatchPattern: "packages/core/**"
 
 ## Vocabulary
 
-The core speaks only of walls, emitters, listeners, rays, pulses, and scenes. App terms (chart, CSV, threshold, key, door, wraith, stone, noise meter, exit, hazard) must not appear in core code or public types. Apps map their concepts onto emitters and walls.
+The core speaks only of walls, emitters, listeners, rays, probes, pulses, scenes, and cues. App terms (chart, CSV, threshold, key, door, wraith, stone, noise meter, exit, hazard) must not appear in core code or public types. Apps map their concepts onto emitters and walls.
 
 Scene entities may carry an opaque `tags` field. The core stores and returns it but never interprets it. This is how SonarSight marks exits and hazards in a `.echocore.json` file without the core knowing about them.
 
