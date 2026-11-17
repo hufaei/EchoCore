@@ -1,0 +1,80 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "4.1 Write the spatial mapping tests": [
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794878621556
+      },
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794879168043
+      }
+    ],
+    "4.2 Implement `relativeBearing`, `spatialize`, `DEFAULT_TUNING`, and `createTuning` in `src/spatial.ts`": [
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794879168333
+      },
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794880890915
+      },
+      {
+        "executionId": "612f8f2b-1f8a-4ef1-a487-2f19df0fbf63",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794883573177
+      },
+      {
+        "executionId": "612f8f2b-1f8a-4ef1-a487-2f19df0fbf63",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794883934783
+      },
+      {
+        "executionId": "612f8f2b-1f8a-4ef1-a487-2f19df0fbf63",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794884106962
+      },
+      {
+        "executionId": "612f8f2b-1f8a-4ef1-a487-2f19df0fbf63",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794884764617
+      }
+    ],
+    "4.3 Export the spatial API from `src/index.ts` with TSDoc": [
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794880891151
+      },
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794881004427
+      }
+    ],
+    "4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass": [
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794882066688
+      },
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794882132716
+      }
+    ],
+    "4. Spatial mapping": [
+      {
+        "executionId": "5fb37176-bedc-4f87-a29e-6ad0e26c0b28",
+        "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
+        "timestamp": 1794882132884
+      }
+    ]
+  }
+}
