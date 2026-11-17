@@ -274,17 +274,17 @@ The parser walks the input once and collects errors until it reaches `SCENE_LIMI
 Additional rules:
 
 - Paths use dot and bracket notation without a root prefix (`walls[3].b.x`). An error about the root object uses the empty path `""`.
-- When bounds are invalid, coordinate range checks are skipped (finiteness is still checked), so that one bad bound does not produce hundreds of errors.
+- When either `bounds.width` or `bounds.height` is invalid, coordinate range checks on both axes are skipped (finiteness is still checked), so that one bad bound does not produce hundreds of errors.
 - When an id is duplicated, the error is reported at the later occurrence.
 - Numbers equal to `-0` are stored as `0`, so that serialization (which writes `0`) round-trips.
 - The parser reads own enumerable keys only and builds fresh objects and arrays. A `__proto__` key from `JSON.parse` is an own key and is reported as unknown.
 - The parser accepts already-parsed JSON. Reading and size-limiting the file is the app's job; apps should refuse files above 5 MB before calling `JSON.parse`.
 - Error messages are plain English sentences that name the expected value, for example `x must be a number between 0 and 40`.
 - String lengths (ids, tags, `meta.name`, `meta.source`) are counted in UTF-16 code units, as `String.prototype.length` reports them.
-- A missing required value is reported at the path where the value belongs (for example `format`, `bounds.height`, `walls[0].id`), with the same message as a wrong value. The exception is a missing `version`, which reports `version is missing; this build reads version 1`.
+- A missing required value is reported at the path where the value belongs (for example `format`, `bounds.height`, `walls[0].id`), with the same message as a value of the wrong type at that path. The exception is a missing `version`, which reports `version is missing; this build reads version 1`. Only an absent key counts as missing: an optional key that is present is checked like a required one, and `null` is a wrong value.
 - A value of the wrong type is reported once at its own path, and its children are not checked. For example, `walls` given as an object gives one error at `walls`, and a `null` point gives one error at `walls[0].a`. Sibling values are still checked.
-- More than 16 `tags` gives one error at `<entity path>.tags`, and the tag items are not checked, like the list limits.
-- A check that depends on other values runs only when those values are valid. The degenerate-wall check needs both endpoints valid (finite and, when the bounds are valid, in range). An invalid id does not take part in the duplicate-id check. A valid id does take part even when other fields of its wall or emitter are invalid, so a later entity reusing it is still reported as a duplicate.
+- More than 16 `tags` gives one error at `walls[i].tags` or `emitters[i].tags`, and the tag items are not checked, as with the `walls` and `emitters` length limits.
+- A check that depends on other values runs only when those values are valid. The degenerate-wall check needs both endpoints valid (finite and, when both bounds are valid, in range). Unknown keys are reported but do not make their object invalid for these checks. An invalid id does not take part in the duplicate-id check. A valid id does take part even when other fields of its wall or emitter are invalid, so a later entity reusing it is still reported as a duplicate.
 
 ### Canonical serialization
 
@@ -318,7 +318,7 @@ For ray origin `P`, unit direction `D`, and wall `A`, `B` with `E = B - A`:
 - `tMin` is `0` for the first segment and `1e-9` m for reflected segments.
 - The hit point is `P + t * D`. Because of the `u` slack, the reported point is within `1e-6` m of the wall segment.
 
-Among all hit walls the smallest `t` wins. On an exact tie (a corner where two walls meet), the wall that appears first in `scene.walls` wins, so results are deterministic.
+Among all hit walls the smallest `t` wins. On an exact tie in `t` (for example two walls sharing the endpoint the ray hits; see the exact-tie example below), the wall that appears first in `scene.walls` wins, so results are deterministic.
 
 ### Normals and reflection
 
@@ -347,7 +347,7 @@ Floating-point notes:
 - `travelled + (maxDistance - travelled)` can exceed `maxDistance` by one ulp (measured: about 1.6 % of random pairs). Clamping `travelled` with `min` makes every reported hit distance satisfy `distance <= maxDistance` exactly, which is a public contract.
 - A segment's `length` is the ray parameter `t` (or `remaining` for the last segment), not a value recomputed from its endpoints. Summing the lengths of up to 17 segments can still exceed `maxDistance` by a few ulps, so tests compare the sum with a relative tolerance (Property 7).
 
-Worked example (a ray through a corner): walls `w1` from `(0, 0)` to `(10, 0)` and `w2` from `(0, 0)` to `(0, 10)`, origin `(5, 5)`, angle `-3 * PI / 4`. In exact arithmetic the ray meets both walls at `(0, 0)` with the same `t`. In floating point, `Math.sin` and `Math.cos` of this angle differ by about one ulp, so `w1` wins by a last-bit smaller `t`. The first hit is `w1` at a point within `1e-6` m of `(0, 0)`, distance `5 * sqrt(2)` (within `1e-6` m), normal `(0, 1)`. With `maxBounces = 0` that is the whole result: one segment. With `maxBounces >= 1` the reflected direction is `(-1, 1) / sqrt(2)` (angle `3 * PI / 4`). The reflected segment skips `w1`, and it touches `w2` only at a `t` of about `1e-15` (exactly `0` in exact arithmetic), which is below `tMin`, so `w2` is not hit. The second segment runs to the distance limit with `hit: null`. An exact-corner hit can therefore let a reflected ray leave a closed box. That is acceptable for stylized echoes, is rare with real coordinates, and keeps the result bounded.
+Worked example (a ray through a corner): walls `w1` from `(0, 0)` to `(10, 0)` and `w2` from `(0, 0)` to `(0, 10)`, origin `(5, 5)`, angle `-3 * PI / 4`. In exact arithmetic the ray meets both walls at `(0, 0)` with the same `t`. In floating point, `Math.sin` and `Math.cos` of this angle differ by one ulp, so `w1` wins by a last-bit smaller `t`. The first hit is `w1` at a point within `1e-6` m of `(0, 0)`, distance `5 * sqrt(2)` (within `1e-6` m), normal `(0, 1)`. With `maxBounces = 0` that is the whole result: one segment. With `maxBounces >= 1` the reflected direction is `(-1, 1) / sqrt(2)` within one ulp (angle `3 * PI / 4`). The reflected segment skips `w1`, and it touches `w2` only at a `t` of about `1e-15` (exactly `0` in exact arithmetic), which is below `tMin`, so `w2` is not hit. The second segment runs to the distance limit with `hit: null`. An exact-corner hit can therefore let a reflected ray leave a closed box. That is acceptable for stylized echoes, is rare with real coordinates, and keeps the result bounded.
 
 Worked example (an exact tie): walls `w1` from `(10, 0)` to `(10, 5)` and `w2` from `(10, 5)` to `(10, 10)`, origin `(0, 5)`, no fan, `rayCount = 1` (angle `0`). Both walls give `t = 10` exactly (`u = 1` on `w1`, `u = 0` on `w2`), so the first hit is `w1` at `(10, 5)`, distance `10`. With the walls listed in the opposite order, the first hit is `w2`. This is the case that exercises the tie rule.
 
@@ -364,7 +364,7 @@ Worked example (an exact tie): walls `w1` from `(10, 0)` to `(10, 5)` and `w2` f
 `wallsBetween` counts walls that the segment `from -> to` crosses.
 
 - The endpoints are first put in a canonical order (lexicographic by `x`, then `y`). Every computation then sees the same operands whichever order the caller used, so the result is exactly symmetric. This matters because `orient(p, q, a)` and `orient(q, p, a)` are not exact negations in floating point.
-- With `o1 = orient(p, q, a)`, `o2 = orient(p, q, b)`, `o3 = orient(a, b, p)`, `o4 = orient(a, b, q)`, where `orient(u, v, w) = cross(v - u, w - u)`, a wall counts when `o3 * o4 < 0` (the endpoints are strictly on opposite sides of the wall's line) and `o1 * o2 <= 0` with `o1` and `o2` not both zero (the wall touches or crosses the path's line, and is not collinear with it).
+- With `o1 = orient(p, q, a)`, `o2 = orient(p, q, b)`, `o3 = orient(a, b, p)`, `o4 = orient(a, b, q)`, where `orient(u, v, w) = cross(v - u, w - u)`, a wall counts when `o3` and `o4` have strictly opposite signs (the endpoints are strictly on opposite sides of the wall's line), and `o1` and `o2` do not have the same strict sign and are not both zero (the wall touches or crosses the path's line, and is not collinear with it). The code compares signs (`Math.sign`) instead of multiplying the values, because the product of two tiny orientations can underflow to `0`.
 - Consequences: an endpoint lying on a wall's line does not count that wall (R6.3). A path through a corner shared by two walls counts both, so closed rooms do not leak sound through exact corners. Collinear walls do not count.
 - When `from` equals `to`, the result is `0`.
 
@@ -525,7 +525,7 @@ _Requirements: R3.2 to R3.14_
 
 ### Property 4: oracle agreement for first hits
 
-For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection over all walls computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. Cases where the oracle's nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel, are filtered with `fc.pre`.
+For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection over all walls computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. A ray whose oracle nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel (`|sin|` of the angle between the ray and the wall), is excluded individually; the other rays of the same case are still checked.
 
 _Requirements: R5.2, R5.3, R5.4_
 
@@ -543,7 +543,7 @@ _Requirements: R5.5_
 
 ### Property 7: bounded termination
 
-For every valid scene, origin, and options with `maxBounces` in `[0, 16]`, every ray has at most `maxBounces + 1` segments, and the sum of its segment lengths is at most `maxDistance * (1 + 1e-12)`. The tolerance is relative because the summation error grows with `maxDistance`; `1e-12` covers 17 additions with a large margin. The generator deliberately includes parallel walls, closed boxes, rays aimed at wall endpoints and shared corners, and origins on a wall.
+For every valid scene, origin, and options with `maxBounces` in `[0, 16]`, every ray has at most `maxBounces + 1` segments, and the sum of its segment lengths is at most `maxDistance * (1 + 1e-12)`. So that the sum describes the real path, the segments must also connect (the first starts at the origin, and each later one starts exactly where the previous one ended) and each `length` equals `|end - start|` within `1e-9` m. The tolerance is relative because the summation error grows with `maxDistance`; `1e-12` covers 17 additions with a large margin. The generator deliberately includes parallel walls, closed boxes, rays aimed at wall endpoints and shared corners, and origins on a wall.
 
 _Requirements: R5.6_
 
