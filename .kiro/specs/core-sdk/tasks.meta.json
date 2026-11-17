@@ -75,6 +75,54 @@
         "chatSessionId": "sess_f66630bd-7ea7-47b2-8103-72fe4cbbb2bd",
         "timestamp": 1794882132884
       }
+    ],
+    "5.1 Write the audio helper tests": [
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794896574305
+      },
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900122376
+      }
+    ],
+    "5.2 Implement `src/voice-pool.ts` and `src/audio-space.ts`": [
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900132719
+      },
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900489167
+      }
+    ],
+    "5.3 Implement `createAudioEngine` in `src/audio-engine.ts`": [
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900502570
+      },
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900948418
+      }
+    ],
+    "5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule": [
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794900962506
+      },
+      {
+        "executionId": "c6e0dfd0-005b-4845-a0e4-ff5f3f15e7e3",
+        "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
+        "timestamp": 1794901127760
+      }
     ]
   }
 }

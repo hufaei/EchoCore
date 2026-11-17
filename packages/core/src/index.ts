@@ -12,3 +12,5 @@ export type { ProbeOptions, ProbeResult, ProbeRay, RayHit, RaySegment } from './
 export { wallsBetween } from './occlusion.js';
 export { DEFAULT_TUNING, createTuning, relativeBearing, spatialize } from './spatial.js';
 export type { SpatialCue, Tuning } from './spatial.js';
+export { createAudioEngine } from './audio-engine.js';
+export type { AudioEngine, AudioEngineOptions } from './audio-engine.js';

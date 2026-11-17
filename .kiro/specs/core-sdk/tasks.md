@@ -80,18 +80,18 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
   - [x] 4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 5. Audio adapter
-  - [ ] 5.1 Write the audio helper tests
+  - [x] 5.1 Write the audio helper tests
     - `test/audio-space.property.test.ts`: Property 14.
     - `test/voice-pool.test.ts`: the 17th sound steals the oldest one-shot, all loops refuses, a released slot is reused, `startLoop` with a playing id updates it.
     - `test/audio-space.test.ts`: heading north, an emitter to the east maps to positive audio `x`.
     - _Requirements: R8.4, R8.5, R8.6_
     - _Properties: 14_
-  - [ ] 5.2 Implement `src/voice-pool.ts` and `src/audio-space.ts`
+  - [x] 5.2 Implement `src/voice-pool.ts` and `src/audio-space.ts`
     - _Requirements: R8.4, R8.5, R8.6_
-  - [ ] 5.3 Implement `createAudioEngine` in `src/audio-engine.ts`
+  - [x] 5.3 Implement `createAudioEngine` in `src/audio-engine.ts`
     - Master gain, limiter, and the fixed 0.5 output trim after the limiter, HRTF panners with `rolloffFactor = 0`, one-shots and loops, legacy listener API fallback, dispose. No math beyond unit conversion.
     - _Requirements: R8.1 to R8.8_
-  - [ ] 5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule
+  - [x] 5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule
     - _Requirements: R8.1, R10.1, R10.2_
   - [ ] 5.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design
 
