@@ -30,21 +30,27 @@ const caseArb = boundsArb.chain((bounds) =>
 );
 
 // Filter tolerances. Both sides see the same offset `v = p - L`, and `dot(v, right) / |v|` and
-// `pan` are both `sin(bearing)`, computed two ways. Their rounding differs by about 1e-14 at most
-// (bearing error for headings up to 7 * PI in magnitude from the normalization and `atan2`, plus a few ulps from
-// `sin`, `cos`, and the dot product), so the signs can only disagree when |sin(bearing)| is that
-// small. Requiring |sin(bearing)| >= 1e-9 leaves a margin of 1e5 and excludes bearings at 0 and
-// PI, where the pan is 0 by definition. Distances under 1 mm are excluded as a conservative
-// bound that matches Property 13; the sign check is not known to need it for precision.
-const MIN_DISTANCE = 1e-3; // meters
+// `pan` are both `sin(bearing)`, computed two ways. For offsets well above the subnormal range,
+// their relative rounding differs by about 1e-14 at most (bearing error for headings up to 7 * PI
+// in magnitude from the normalization and `atan2`, plus a few ulps from `sin`, `cos`, and the dot
+// product), so the signs can only disagree when |sin(bearing)| is that small. Requiring
+// |sin(bearing)| >= 1e-9 leaves a margin of 1e5 and excludes bearings at 0 and PI, where the pan
+// is 0 by definition (this includes a point at the listener, whose bearing is 0).
 const MIN_ABS_SIN_BEARING = 1e-9;
+
+// The relative bound above fails for subnormal offsets: the products in the dot product can
+// underflow to 0 while `pan` stays nonzero. Example: listener (0, 0), heading 0.3, point
+// (Number.MIN_VALUE, 0) gives pan = -0.2955 but a dot product of 0. That is a floating-point
+// limit, not a side inversion, so the design excludes points closer than 1e-150 m.
+const MIN_DISTANCE_METERS = 1e-150;
 
 // core-sdk Property 14: audio boundary keeps sides
 test('the audio-space offset of a point is on the same side of the audio right vector as the pan says', () => {
   fc.assert(
     fc.property(caseArb, ({ position, heading, point }) => {
       const cue = spatialize({ position, heading }, point, 0);
-      fc.pre(cue.distance >= MIN_DISTANCE && Math.abs(Math.sin(cue.bearing)) >= MIN_ABS_SIN_BEARING);
+      fc.pre(cue.distance >= MIN_DISTANCE_METERS);
+      fc.pre(Math.abs(Math.sin(cue.bearing)) >= MIN_ABS_SIN_BEARING);
 
       const { forward, up } = listenerOrientation(heading);
       const v = sub(toAudioPosition(point), toAudioPosition(position));

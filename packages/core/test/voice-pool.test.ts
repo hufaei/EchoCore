@@ -88,10 +88,10 @@ describe('voice pool of 16', () => {
 test('starting a loop that already plays returns its slot and does not take a second one', () => {
   // Two slots, so a second slot taken by the repeat would leave the one-shot nothing free.
   const pool = createVoicePool(2);
-  const first = pool.acquireLoop('beacon');
+  const first = pool.acquireLoop('loop-a');
   expect(first).toEqual({ slot: expect.any(Number), stolen: false, existing: false });
 
-  expect(pool.acquireLoop('beacon')).toEqual({ slot: first?.slot, stolen: false, existing: true });
+  expect(pool.acquireLoop('loop-a')).toEqual({ slot: first?.slot, stolen: false, existing: true });
   const oneShot = pool.acquireOneShot();
   expect(oneShot?.stolen).toBe(false);
   expect(oneShot?.slot).not.toBe(first?.slot);

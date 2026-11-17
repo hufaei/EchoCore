@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 import { listenerOrientation, toAudioPosition } from './audio-space.js';
+import { assertFinitePoint } from './geometry.js';
 import type { Listener, Vec2 } from './scene.js';
 import type { SpatialCue } from './spatial.js';
 import { createVoicePool } from './voice-pool.js';
@@ -21,7 +22,13 @@ export interface AudioEngineOptions {
   readonly masterGain?: number;
 }
 
-/** A small spatial audio engine. Every method is a no-op (or returns `false`) after {@link AudioEngine.dispose}. */
+/**
+ * A small spatial audio engine. Every method is a no-op (or returns `false`) after {@link AudioEngine.dispose}.
+ *
+ * The cue rule, checked by every method that takes a cue: `gain` is a linear gain in `[0, 1]`,
+ * `lowpassHz` (hertz) and `pitchRatio` are finite and `> 0`, and `delaySeconds` is finite and `>= 0`.
+ * Arguments are checked before any audio state changes or any voice is claimed.
+ */
 export interface AudioEngine {
   /** The context the engine plays through. */
   readonly context: AudioContext;
@@ -31,13 +38,18 @@ export interface AudioEngine {
    * Check `context.state` for the current state.
    */
   resume(): Promise<void>;
-  /** Moves and turns the Web Audio listener to match a world listener (meters, radians). */
+  /**
+   * Moves and turns the Web Audio listener to match a world listener (meters, radians).
+   *
+   * @throws RangeError when `listener.position` or `listener.heading` is not finite; nothing is written then.
+   */
   setListener(listener: Listener): void;
   /**
    * Plays `buffer` once from world `position` (meters), shaped by `cue`.
    * Starts `cue.delaySeconds` seconds from now at playback rate `cue.pitchRatio`.
    *
    * @returns `false` when refused because every voice holds a loop; nothing is created then.
+   * @throws RangeError when `position` is not finite or `cue` breaks the cue rule.
    */
   playOneShot(buffer: AudioBuffer, position: Vec2, cue: SpatialCue): boolean;
   /**
@@ -46,11 +58,16 @@ export interface AudioEngine {
    * When `id` is already playing, this updates it like {@link AudioEngine.updateLoop} and ignores `buffer`.
    *
    * @returns `false` when refused because every voice holds another loop.
+   * @throws RangeError when `position` is not finite or `cue` breaks the cue rule, including
+   *   `delaySeconds`, so one cue rule applies everywhere.
    */
   startLoop(id: string, buffer: AudioBuffer, position: Vec2, cue: SpatialCue): boolean;
   /**
    * Ramps the gain and cutoff of loop `id` toward `cue` and moves it to `position` (meters).
    * The playback rate is not changed. A no-op when `id` is not playing.
+   *
+   * @throws RangeError when `position` is not finite or `cue` breaks the cue rule, including
+   *   `delaySeconds`, whether or not `id` is playing.
    */
   updateLoop(id: string, position: Vec2, cue: SpatialCue): void;
   /** Stops loop `id`. A no-op when `id` is not playing. */
@@ -66,6 +83,34 @@ export interface AudioEngine {
 const OUTPUT_TRIM = 0.5;
 /** Time constant for loop gain and cutoff ramps, in seconds; short enough to track, long enough not to click. */
 const RAMP_SECONDS = 0.05;
+
+/**
+ * Checks the cue fields the engine uses. Internal; not exported from `index.ts`.
+ *
+ * `SpatialCue` is public, so a hand-built cue must not void the limiter headroom, which assumes
+ * every voice gain is at most 1 (see the core-sdk design, "Input validation").
+ *
+ * @throws RangeError naming the field when `gain` is not a linear gain in `[0, 1]`, `lowpassHz`
+ *   or `pitchRatio` is not finite and positive, or `delaySeconds` is not finite and non-negative.
+ */
+export function assertCue(cue: SpatialCue): void {
+  const { gain, lowpassHz, pitchRatio, delaySeconds } = cue;
+  if (!(gain >= 0 && gain <= 1)) throw new RangeError(`cue.gain must be a linear gain in [0, 1], got ${gain}`);
+  if (!(Number.isFinite(lowpassHz) && lowpassHz > 0)) {
+    throw new RangeError(`cue.lowpassHz must be a finite frequency > 0 in hertz, got ${lowpassHz}`);
+  }
+  if (!(Number.isFinite(pitchRatio) && pitchRatio > 0)) {
+    throw new RangeError(`cue.pitchRatio must be a finite playback rate > 0, got ${pitchRatio}`);
+  }
+  if (!(Number.isFinite(delaySeconds) && delaySeconds >= 0)) {
+    throw new RangeError(`cue.delaySeconds must be a finite time >= 0 in seconds, got ${delaySeconds}`);
+  }
+}
+
+function assertVoiceArgs(position: Vec2, cue: SpatialCue): void {
+  assertFinitePoint(position, 'position');
+  assertCue(cue);
+}
 
 interface Voice {
   readonly source: AudioBufferSourceNode;
@@ -166,7 +211,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       voices[slot] = { source, filter, gain, panner };
       source.start(when);
     } catch (error) {
-      // A bad cue must not leave the slot busy forever.
+      // A failed node creation (for example a bad buffer) must not leave the slot busy forever.
       free(slot);
       throw error;
     }
@@ -190,6 +235,10 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
     setListener(listener) {
       if (disposed) return;
+      assertFinitePoint(listener.position, 'listener.position');
+      if (!Number.isFinite(listener.heading)) {
+        throw new RangeError(`listener.heading must be a finite angle in radians, got ${listener.heading}`);
+      }
       const p = toAudioPosition(listener.position);
       const { forward: f, up: u } = listenerOrientation(listener.heading);
       const l = context.listener;
@@ -212,6 +261,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
     playOneShot(buffer, position, cue) {
       if (disposed) return false;
+      assertVoiceArgs(position, cue);
       const grant = pool.acquireOneShot();
       if (!grant) return false;
       play(grant.slot, grant.stolen, buffer, position, cue, false, context.currentTime + cue.delaySeconds);
@@ -220,6 +270,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
     startLoop(id, buffer, position, cue) {
       if (disposed) return false;
+      assertVoiceArgs(position, cue);
       const grant = pool.acquireLoop(id);
       if (!grant) return false;
       if (grant.existing) update(grant.slot, position, cue);
@@ -228,8 +279,10 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     },
 
     updateLoop(id, position, cue) {
+      if (disposed) return;
+      assertVoiceArgs(position, cue);
       const slot = pool.findLoop(id);
-      if (!disposed && slot !== undefined) update(slot, position, cue);
+      if (slot !== undefined) update(slot, position, cue);
     },
 
     stopLoop(id) {
