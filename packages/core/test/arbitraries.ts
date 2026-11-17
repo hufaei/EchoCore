@@ -30,6 +30,13 @@ export const boundsArb: fc.Arbitrary<Bounds> = fc.record(
 export const pointIn = (bounds: Bounds): fc.Arbitrary<Vec2> =>
   fc.record({ x: finiteIn(0, bounds.width), y: finiteIn(0, bounds.height) }, plain);
 
+/**
+ * Finite point that may lie outside `bounds`, with `x` in `[-width, 2 * width]` and `y` in
+ * `[-height, 2 * height]`, in meters. For APIs that accept any finite point.
+ */
+export const freePointNear = (bounds: Bounds): fc.Arbitrary<Vec2> =>
+  fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) });
+
 /** Already-normalized heading in `(-PI, PI]`, in radians. */
 export const headingArb: fc.Arbitrary<number> = finiteIn(-Math.PI, Math.PI).map(normalizeAngle);
 
@@ -213,8 +220,11 @@ const edgeSceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
     })),
 );
 
-// A point on a wall: exactly an endpoint, or interpolated as `a + s * (b - a)`.
-const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
+/**
+ * A point on one of `walls` (which must be non-empty): exactly an endpoint, or interpolated as
+ * `a + s * (b - a)` with `s` in `[0, 1]`. Interpolated points may lie a rounding error off the wall.
+ */
+export const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
   fc
     .constantFrom(...walls)
     .chain((w) =>

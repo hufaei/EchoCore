@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { wallsBetween } from '../src/index.js';
 import type { Scene, Vec2 } from '../src/index.js';
-import { MAX_GENERATED_WALLS, MIN_GENERATED_WALL_LENGTH, boundsArb, finiteIn, pointIn, wallIn } from './arbitraries.js';
+import { MAX_GENERATED_WALLS, MIN_GENERATED_WALL_LENGTH, boundsArb, finiteIn, freePointNear, pointIn, wallIn } from './arbitraries.js';
 import type { Bounds } from './arbitraries.js';
 
 type Segment = { readonly a: Vec2; readonly b: Vec2 };
@@ -57,11 +57,7 @@ const occlusionSceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
 // wall endpoints, points on a wall's segment, and points on its extension. Free points may
 // leave the bounds, which the API accepts.
 const pointNear = (scene: Scene): fc.Arbitrary<Vec2> => {
-  const { width, height } = scene.bounds;
-  const options: fc.Arbitrary<Vec2>[] = [
-    pointIn(scene.bounds),
-    fc.record({ x: finiteIn(-width, 2 * width), y: finiteIn(-height, 2 * height) }),
-  ];
+  const options: fc.Arbitrary<Vec2>[] = [pointIn(scene.bounds), freePointNear(scene.bounds)];
   if (scene.walls.length > 0) {
     const wall = fc.constantFrom(...scene.walls);
     options.push(

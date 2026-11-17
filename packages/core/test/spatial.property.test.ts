@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { createTuning, normalizeAngle, probe, relativeBearing, spatialize } from '../src/index.js';
 import type { Listener, Scene, Vec2, Wall } from '../src/index.js';
-import { boundsArb, fanArb, finiteIn, listenerIn, pointIn, probeOptionsArb, sceneArb, tuningOverridesArb } from './arbitraries.js';
+import { boundsArb, fanArb, finiteIn, freePointNear, listenerIn, pointIn, probeOptionsArb, sceneArb, tuningOverridesArb } from './arbitraries.js';
 import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 
 const wallCountArb = fc.integer({ min: 0, max: 50 });
@@ -15,7 +15,7 @@ const listenerAndPointArb: fc.Arbitrary<{ listener: Listener; point: Vec2 }> = b
       listener: fc.constant(listener),
       point: fc.oneof(
         pointIn(bounds),
-        fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) }),
+        freePointNear(bounds),
         fc.constant({ ...listener.position }),
       ),
     }),

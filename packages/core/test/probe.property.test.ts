@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { createTuning, probe, spatialize, wallsBetween } from '../src/index.js';
 import type { ProbeOptions, RayHit, Scene, Vec2, Wall } from '../src/index.js';
-import { finiteIn, headingArb, probeCaseArb, probeEdgeCaseArb, tuningOverridesArb } from './arbitraries.js';
+import { freePointNear, headingArb, pointOnWallArb, probeCaseArb, probeEdgeCaseArb, tuningOverridesArb } from './arbitraries.js';
 import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 
 // Random scenes mixed with constructed edge cases (parallel walls, boxes, on-wall origins,
@@ -46,6 +46,7 @@ test('the first hit of every ray is the nearest wall intersection found by brute
         expect(angleGap(ray.angle, expected[i] as number)).toBeLessThanOrEqual(1e-12);
       });
 
+      let checked = 0;
       for (const ray of result.rays) {
         const d = { x: Math.cos(ray.angle), y: Math.sin(ray.angle) };
         const candidates = oracleCandidates(scene.walls, origin, d, options.maxDistance);
@@ -53,6 +54,7 @@ test('the first hit of every ray is the nearest wall intersection found by brute
 
         if (nearest === undefined) {
           expect(ray.hit).toBeNull();
+          checked++;
           continue;
         }
         // Ill-conditioned rays are excluded one by one: near a wall endpoint or near parallel.
@@ -63,7 +65,10 @@ test('the first hit of every ray is the nearest wall intersection found by brute
         const tied = candidates.filter((c) => c.t - nearest.t <= 1e-9).map((c) => c.wallId);
         expect(tied).toContain(hit.wallId);
         expect(Math.abs(hit.distance - nearest.t)).toBeLessThanOrEqual(1e-6);
+        checked++;
       }
+      // A case whose every ray was excluded proves nothing about first hits, so it is skipped.
+      fc.pre(checked > 0);
     }),
   );
 });
@@ -177,24 +182,13 @@ function expectAllFinite(value: unknown, path: string): void {
   }
 }
 
-// A wall endpoint or an interpolated point on a wall; absent when the scene has no walls.
-const pointOnSomeWall = (walls: readonly Wall[]): fc.Arbitrary<Vec2 | undefined> =>
-  walls.length === 0
-    ? fc.constant(undefined)
-    : fc
-        .tuple(fc.constantFrom(...walls), fc.oneof(fc.constant(0), fc.constant(1), finiteIn(0, 1)))
-        .map(([w, s]) => ({ x: w.a.x + s * (w.b.x - w.a.x), y: w.a.y + s * (w.b.y - w.a.y) }));
-
-// Finite but possibly outside the bounds: `wallsBetween` accepts any finite point.
-const freePointNear = (bounds: Scene['bounds']): fc.Arbitrary<Vec2> =>
-  fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) });
-
 // core-sdk Property 8: finite output
 test('probe, wallsBetween, and spatialize return only finite numbers for valid input', () => {
   const finiteCase = anyProbeCase.chain((c) =>
     fc.record({
       c: fc.constant(c),
-      onWall: pointOnSomeWall(c.scene.walls),
+      // Absent when the scene has no walls.
+      onWall: c.scene.walls.length === 0 ? fc.constant(undefined) : pointOnWallArb(c.scene.walls),
       free: freePointNear(c.scene.bounds),
       heading: headingArb,
       overrides: tuningOverridesArb,
