@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { expect, test } from 'vitest';
-import { probe } from '../src/index.js';
+import { probe, wallsBetween } from '../src/index.js';
 import type { ProbeOptions, RayHit, Scene, Vec2, Wall } from '../src/index.js';
-import { probeCaseArb, probeEdgeCaseArb } from './arbitraries.js';
+import { finiteIn, probeCaseArb, probeEdgeCaseArb } from './arbitraries.js';
 
 const TWO_PI = 2 * Math.PI;
 
@@ -197,6 +197,56 @@ test('every ray stops within maxBounces + 1 segments and maxDistance of path len
         }
         expect(total).toBeLessThanOrEqual(options.maxDistance * (1 + 1e-12));
       }
+    }),
+  );
+});
+
+/**
+ * Walks `value` over objects and arrays and fails on the first number that is not finite.
+ * `null` and non-number leaves are ignored, so fields added to a result later are covered too.
+ */
+function expectAllFinite(value: unknown, path: string): void {
+  if (typeof value === 'number') {
+    expect(Number.isFinite(value), `${path} is ${value}`).toBe(true);
+  } else if (Array.isArray(value)) {
+    value.forEach((item, i) => expectAllFinite(item, `${path}[${i}]`));
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, item] of Object.entries(value)) expectAllFinite(item, `${path}.${key}`);
+  }
+}
+
+// A wall endpoint or an interpolated point on a wall; absent when the scene has no walls.
+const pointOnSomeWall = (walls: readonly Wall[]): fc.Arbitrary<Vec2 | undefined> =>
+  walls.length === 0
+    ? fc.constant(undefined)
+    : fc
+        .tuple(fc.constantFrom(...walls), fc.oneof(fc.constant(0), fc.constant(1), finiteIn(0, 1)))
+        .map(([w, s]) => ({ x: w.a.x + s * (w.b.x - w.a.x), y: w.a.y + s * (w.b.y - w.a.y) }));
+
+// Finite but possibly outside the bounds: `wallsBetween` accepts any finite point.
+const freePointNear = (bounds: Scene['bounds']): fc.Arbitrary<Vec2> =>
+  fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) });
+
+// core-sdk Property 8: finite output
+test('probe and wallsBetween return only finite numbers for valid input', () => {
+  const finiteCase = anyProbeCase.chain((c) =>
+    fc.record({ c: fc.constant(c), onWall: pointOnSomeWall(c.scene.walls), free: freePointNear(c.scene.bounds) }),
+  );
+
+  fc.assert(
+    fc.property(finiteCase, ({ c: { scene, origin, options }, onWall, free }) => {
+      expectAllFinite(probe(scene, origin, options), 'probe');
+
+      // Every ordered pair, including a point with itself (zero-length path).
+      const points = [origin, free, ...(onWall === undefined ? [] : [onWall])];
+      for (const from of points) {
+        for (const to of points) {
+          const count = wallsBetween(scene, from, to);
+          expect(Number.isInteger(count) && count >= 0, `wallsBetween(${JSON.stringify(from)}, ${JSON.stringify(to)}) = ${count}`).toBe(true);
+        }
+      }
+
+      // Group 4 extends this property with `expectAllFinite(spatialize(...), 'spatialize')` here.
     }),
   );
 });
