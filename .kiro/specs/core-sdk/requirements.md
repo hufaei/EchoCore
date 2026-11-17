@@ -138,6 +138,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 6. WHEN the pool is full, THE engine SHALL steal the oldest one-shot voice, SHALL never steal a loop, and SHALL refuse the request when every voice is a loop.
 7. THE engine SHALL offer one-shot sounds and looping sounds attached to emitter ids, with updates for position and cue.
 8. WHEN the engine is disposed, THE engine SHALL stop all sources and disconnect all nodes, and SHALL close the context if it created it.
+9. WHEN an engine method receives a non-finite position or heading, or a cue whose `gain` is not a number in `[0, 1]`, whose `pitchRatio` or `lowpassHz` is not finite and positive, or whose `delaySeconds` is not finite and non-negative, THE engine SHALL throw a `RangeError` naming the argument before changing any audio state or claiming a voice.
 
 ### R9. Sonar renderer
 
