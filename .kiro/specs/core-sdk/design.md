@@ -184,7 +184,7 @@ export function relativeBearing(listener: Listener, point: Vec2): number;
 export function spatialize(listener: Listener, point: Vec2, occludingWalls: number, tuning?: Tuning): SpatialCue;
 ```
 
-`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. It assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
+`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. `spatialize` and `relativeBearing` throw `RangeError` when `listener.heading` is not finite, wherever the point is, including at the listener position. `spatialize` assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
 
 ### Audio adapter
 

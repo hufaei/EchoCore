@@ -195,4 +195,11 @@ describe('spatialize', () => {
       }
     }
   });
+
+  // At the listener position the bearing is 0 without using the heading, so this case needs its own check.
+  test('rejects a non-finite heading even for a point at the listener position', () => {
+    for (const heading of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() => spatialize({ position: p(10, 10), heading }, p(10, 10), 0)).toThrow(RangeError);
+    }
+  });
 });

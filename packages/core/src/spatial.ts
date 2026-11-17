@@ -146,10 +146,12 @@ export function createTuning(overrides?: Partial<Tuning>): Tuning {
  * @param point - Position in meters.
  * @returns Radians in `(-PI, PI]`; positive means the point is on the listener's right.
  *   `0` when the point equals the listener position. Never `-0`.
- * @throws RangeError when `point` or `listener.position` is not finite, or when `listener.heading`
- *   is not finite and the point differs from the listener position.
+ * @throws RangeError when `point`, `listener.position`, or `listener.heading` is not finite.
  */
 export function relativeBearing(listener: Listener, point: Vec2): number {
+  if (!Number.isFinite(listener.heading)) {
+    throw new RangeError(`listener heading must be a finite number, got ${listener.heading}`);
+  }
   assertFinitePoint(point, 'point');
   assertFinitePoint(listener.position, 'listener position');
   const dx = point.x - listener.position.x;
@@ -167,9 +169,8 @@ export function relativeBearing(listener: Listener, point: Vec2): number {
  * @param occludingWalls - Number of walls between the listener and the point, for example from `wallsBetween`.
  * @param tuning - From {@link DEFAULT_TUNING} or {@link createTuning}; not revalidated here.
  * @returns The cues; all fields are finite for valid input.
- * @throws RangeError when `occludingWalls` is not a non-negative integer, when `point` or
- *   `listener.position` is not finite, or when `listener.heading` is not finite and the point
- *   differs from the listener position.
+ * @throws RangeError when `occludingWalls` is not a non-negative integer, or when `point`,
+ *   `listener.position`, or `listener.heading` is not finite.
  */
 export function spatialize(
   listener: Listener,
@@ -180,7 +181,7 @@ export function spatialize(
   if (!Number.isInteger(occludingWalls) || occludingWalls < 0) {
     throw new RangeError(`spatialize occludingWalls must be a non-negative integer, got ${occludingWalls}`);
   }
-  const bearing = relativeBearing(listener, point); // validates both points
+  const bearing = relativeBearing(listener, point); // validates both points and the heading
   const t = tuning;
   const w = occludingWalls;
   const distance = Math.hypot(point.x - listener.position.x, point.y - listener.position.y);
