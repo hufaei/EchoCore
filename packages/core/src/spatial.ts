@@ -60,7 +60,7 @@ export interface SpatialCue {
   readonly lowpassHz: number;
   /** Echo delay, in seconds. */
   readonly delaySeconds: number;
-  /** Playback-rate ratio. */
+  /** Playback-rate ratio in `[pitchFar, pitchNear]`. */
   readonly pitchRatio: number;
 }
 
@@ -123,7 +123,7 @@ const FIELD_RANGES: Readonly<Record<keyof Tuning, readonly [check: (v: number) =
  *
  * @param overrides - Fields to change. Each must be finite and inside the range in its {@link Tuning} TSDoc.
  * @returns A new frozen tuning.
- * @throws RangeError naming the key when an own enumerable key of `overrides` is not a
+ * @throws RangeError naming the key when an own enumerable string key of `overrides` is not a
  *   {@link Tuning} field; naming the field when a value is out of range or not finite
  *   (including an explicit `undefined`), or when `minLowpassHz > maxLowpassHz` or
  *   `pitchFar > pitchNear`.
