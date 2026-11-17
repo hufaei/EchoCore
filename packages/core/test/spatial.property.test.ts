@@ -1,8 +1,7 @@
 import fc from 'fast-check';
 import { expect, test } from 'vitest';
-import { normalizeAngle, probe } from '../src/index.js';
+import { createTuning, normalizeAngle, probe, relativeBearing, spatialize } from '../src/index.js';
 import type { Listener, Scene, Vec2, Wall } from '../src/index.js';
-import { createTuning, relativeBearing, spatialize } from '../src/spatial.js';
 import { boundsArb, fanArb, finiteIn, listenerIn, pointIn, probeOptionsArb, sceneArb, tuningOverridesArb } from './arbitraries.js';
 import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 

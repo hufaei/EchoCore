@@ -2,8 +2,7 @@
 // in the core-sdk design. Later property tests reuse these, so keep them spec-faithful.
 import fc from 'fast-check';
 import { SCENE_LIMITS, normalizeAngle } from '../src/index.js';
-import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Vec2, Wall } from '../src/index.js';
-import type { Tuning } from '../src/spatial.js';
+import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Tuning, Vec2, Wall } from '../src/index.js';
 
 export type Bounds = Scene['bounds'];
 

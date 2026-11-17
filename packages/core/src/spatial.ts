@@ -48,7 +48,11 @@ export interface SpatialCue {
   readonly distance: number;
   /** Relative bearing in radians, in `(-PI, PI]`; positive is to the listener's right. `0` at distance `0`. */
   readonly bearing: number;
-  /** Stereo pan in `[-1, 1]`; positive is right. Exactly `0` straight ahead and straight behind. */
+  /**
+   * Stereo pan in `[-1, 1]`; positive is right. Exactly `0` straight ahead and straight behind.
+   * The sign is a geometric guarantee only: whether a listener can tell front from back depends
+   * on the browser's HRTF and is not promised. Rear low-pass dulling and turning are the aids.
+   */
   readonly pan: number;
   /** Linear gain in `[0, maxGain]`. */
   readonly gain: number;

@@ -1,8 +1,7 @@
 import fc from 'fast-check';
 import { expect, test } from 'vitest';
-import { probe, wallsBetween } from '../src/index.js';
+import { createTuning, probe, spatialize, wallsBetween } from '../src/index.js';
 import type { ProbeOptions, RayHit, Scene, Vec2, Wall } from '../src/index.js';
-import { createTuning, spatialize } from '../src/spatial.js';
 import { finiteIn, headingArb, probeCaseArb, probeEdgeCaseArb, tuningOverridesArb } from './arbitraries.js';
 import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 

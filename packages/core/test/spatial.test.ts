@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { Listener, Vec2 } from '../src/index.js';
-import { DEFAULT_TUNING, createTuning, spatialize } from '../src/spatial.js';
-import type { Tuning } from '../src/spatial.js';
+import { DEFAULT_TUNING, createTuning, spatialize } from '../src/index.js';
+import type { Listener, Tuning, Vec2 } from '../src/index.js';
 
 const p = (x: number, y: number): Vec2 => ({ x, y });
 
