@@ -2,7 +2,7 @@
 // in the core-sdk design. Later property tests reuse these, so keep them spec-faithful.
 import fc from 'fast-check';
 import { SCENE_LIMITS, normalizeAngle } from '../src/index.js';
-import type { Emitter, Listener, Scene, SceneMeta, Vec2, Wall } from '../src/index.js';
+import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Vec2, Wall } from '../src/index.js';
 
 export type Bounds = Scene['bounds'];
 
@@ -88,3 +88,176 @@ export const sceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
     { ...plain, requiredKeys: ['version', 'bounds', 'walls', 'emitters'] },
   ),
 );
+
+// ---------------------------------------------------------------------------------------------
+// Probe inputs
+// ---------------------------------------------------------------------------------------------
+
+const TWO_PI = 2 * Math.PI;
+
+/** A probe input: scene, origin (meters), and options. */
+export interface ProbeCase {
+  readonly scene: Scene;
+  readonly origin: Vec2;
+  readonly options: ProbeOptions;
+}
+
+const maxDistanceArb = finiteIn(0.1, 2000);
+const maxBouncesArb = fc.integer({ min: 0, max: 16 });
+const spreadArb = fc.double({ min: 0, max: TWO_PI, minExcluded: true, maxExcluded: true, noNaN: true });
+
+/** Fan with a finite heading (normalized, or a few whole turns away) and a spread in `(0, 2 * PI)`. */
+export const fanArb: fc.Arbitrary<{ heading: number; spread: number }> = fc.record(
+  {
+    heading: fc.tuple(headingArb, fc.integer({ min: -3, max: 3 })).map(([h, turns]) => withoutNegativeZero(h + turns * TWO_PI)),
+    spread: spreadArb,
+  },
+  plain,
+);
+
+/** Valid probe options: `rayCount` in `[1, 64]`, `maxDistance` in `[0.1, 2000]` m, `maxBounces` and `fan` sometimes absent. */
+export const probeOptionsArb: fc.Arbitrary<ProbeOptions> = fc.record(
+  { rayCount: fc.integer({ min: 1, max: 64 }), maxDistance: maxDistanceArb, maxBounces: maxBouncesArb, fan: fanArb },
+  { ...plain, requiredKeys: ['rayCount', 'maxDistance'] },
+);
+
+/** A `sceneArb` scene, an origin inside its bounds, and `probeOptionsArb` options. */
+export const probeCaseArb: fc.Arbitrary<ProbeCase> = sceneArb.chain((scene) =>
+  fc.record({ scene: fc.constant(scene), origin: pointIn(scene.bounds), options: probeOptionsArb }, plain),
+);
+
+type Segment = readonly [Vec2, Vec2];
+
+const at = (x: number, y: number): Vec2 => ({ x: withoutNegativeZero(x), y: withoutNegativeZero(y) });
+const clampTo = (v: number, max: number): number => Math.min(max, Math.max(0, v));
+const longEnough = ([a, b]: Segment): boolean => Math.hypot(b.x - a.x, b.y - a.y) >= MIN_GENERATED_WALL_LENGTH;
+
+/** `[lo, hi]` inside `[0, max]` with `hi - lo >= MIN_GENERATED_WALL_LENGTH`. */
+const spanIn = (max: number): fc.Arbitrary<readonly [number, number]> =>
+  fc
+    .tuple(finiteIn(0, max), finiteIn(0, max))
+    .map(([p, q]) => [Math.min(p, q), Math.max(p, q)] as const)
+    .filter(([lo, hi]) => hi - lo >= MIN_GENERATED_WALL_LENGTH);
+
+const segmentIn = (bounds: Bounds): fc.Arbitrary<Segment> =>
+  fc.tuple(pointIn(bounds), pointIn(bounds)).filter(longEnough);
+
+// Two exactly parallel axis-aligned walls (the levels may coincide, giving collinear overlap).
+const horizontalPairIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
+  fc
+    .tuple(spanIn(bounds.width), finiteIn(0, bounds.height), finiteIn(0, bounds.height))
+    .map(([[lo, hi], y1, y2]) => [
+      [at(lo, y1), at(hi, y1)],
+      [at(lo, y2), at(hi, y2)],
+    ]);
+
+const verticalPairIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
+  fc
+    .tuple(spanIn(bounds.height), finiteIn(0, bounds.width), finiteIn(0, bounds.width))
+    .map(([[lo, hi], x1, x2]) => [
+      [at(x1, lo), at(x1, hi)],
+      [at(x2, lo), at(x2, hi)],
+    ]);
+
+// How far `from + k * delta` can go (k >= 0) before leaving `[0, max]`.
+const reach = (from: number, delta: number, max: number): number =>
+  delta > 0 ? (max - from) / delta : delta < 0 ? -from / delta : Number.POSITIVE_INFINITY;
+
+// A wall plus a second wall in the same direction from another point (parallel up to rounding).
+const parallelPairIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
+  fc
+    .tuple(segmentIn(bounds), pointIn(bounds), finiteIn(0, 1))
+    .map(([[a, b], c, f]): Segment[] => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const k = f * Math.min(reach(c.x, dx, bounds.width), reach(c.y, dy, bounds.height));
+      return [
+        [a, b],
+        [c, at(clampTo(c.x + k * dx, bounds.width), clampTo(c.y + k * dy, bounds.height))],
+      ];
+    })
+    .filter((walls) => walls.every(longEnough));
+
+const closedLoop = (corners: readonly Vec2[]): Segment[] =>
+  corners.map((p, i) => [p, corners[(i + 1) % corners.length] as Vec2] as const);
+
+// Axis-aligned closed box: four walls sharing corners.
+const rectangleIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
+  fc
+    .tuple(spanIn(bounds.width), spanIn(bounds.height))
+    .map(([[x1, x2], [y1, y2]]) => closedLoop([at(x1, y1), at(x2, y1), at(x2, y2), at(x1, y2)]));
+
+// General closed quadrilateral (possibly self-intersecting): four walls sharing corners.
+const quadrilateralIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
+  fc
+    .tuple(pointIn(bounds), pointIn(bounds), pointIn(bounds), pointIn(bounds))
+    .map((corners) => closedLoop(corners))
+    .filter((walls) => walls.every(longEnough));
+
+/** Edge-case scene: parallel walls or a closed box, plus up to 3 random walls, in shuffled order. */
+const edgeSceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
+  fc
+    .tuple(
+      fc.oneof(horizontalPairIn(bounds), verticalPairIn(bounds), parallelPairIn(bounds), rectangleIn(bounds), quadrilateralIn(bounds)),
+      fc.array(segmentIn(bounds), { maxLength: 3 }),
+    )
+    .chain(([edge, extra]) => {
+      const all = [...edge, ...extra];
+      return fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length });
+    })
+    .map((segments): Scene => ({
+      version: 1,
+      bounds,
+      walls: segments.map(([a, b], i): Wall => ({ id: `w${i}`, a, b })),
+      emitters: [],
+    })),
+);
+
+// A point on a wall: exactly an endpoint, or interpolated as `a + s * (b - a)`.
+const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
+  fc
+    .constantFrom(...walls)
+    .chain((w) =>
+      fc.oneof(
+        fc.constant(w.a),
+        fc.constant(w.b),
+        finiteIn(0, 1).map((s) => at(w.a.x + s * (w.b.x - w.a.x), w.a.y + s * (w.b.y - w.a.y))),
+      ),
+    );
+
+// One ray aimed exactly at `targets` (wall endpoints, which include shared corners).
+const aimedOptionsArb = (origin: Vec2, targets: readonly Vec2[]): fc.Arbitrary<ProbeOptions> =>
+  fc.record(
+    {
+      rayCount: fc.constant(1),
+      maxDistance: maxDistanceArb,
+      maxBounces: maxBouncesArb,
+      fan: fc.record(
+        {
+          heading: fc.constantFrom(...targets).map((t) => withoutNegativeZero(Math.atan2(t.y - origin.y, t.x - origin.x))),
+          spread: spreadArb,
+        },
+        plain,
+      ),
+    },
+    { ...plain, requiredKeys: ['rayCount', 'maxDistance', 'fan'] },
+  );
+
+/**
+ * Constructed probe edge cases from core-sdk Property 7: parallel (and collinear) walls, closed
+ * boxes, origins on a wall (exact endpoints and interpolated points), and single rays aimed
+ * exactly at wall endpoints and shared corners. Scenes are valid: walls inside bounds, at least
+ * `MIN_GENERATED_WALL_LENGTH` long, unique ids, no `-0`. Interpolated origins may lie a rounding
+ * error off the wall or outside the bounds; `probe` accepts any finite origin.
+ */
+export const probeEdgeCaseArb: fc.Arbitrary<ProbeCase> = edgeSceneArb.chain((scene) => {
+  const endpoints = scene.walls.flatMap((w) => [w.a, w.b]);
+  return fc
+    .oneof(pointIn(scene.bounds), pointOnWallArb(scene.walls))
+    .chain((origin) =>
+      fc.record(
+        { scene: fc.constant(scene), origin: fc.constant(origin), options: fc.oneof(probeOptionsArb, aimedOptionsArb(origin, endpoints)) },
+        plain,
+      ),
+    );
+});
