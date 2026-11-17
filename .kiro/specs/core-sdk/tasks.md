@@ -1,8 +1,12 @@
-# Tasks: core-sdk
+# Implementation Plan: core-sdk
+
+## Overview
 
 Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, every group ships with tests, written before or alongside the implementation and derived from the spec rather than from the code. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
 
 References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
+
+## Tasks
 
 - [x] 1. Monorepo scaffold
   - [x] 1.1 Create the root workspace
@@ -106,3 +110,25 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
   - [ ] 6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a "hello echo" example that parses a scene, probes it, and spatializes an emitter
     - _Requirements: R10.3_
   - [ ] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @echocore/core pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design
+
+## Notes
+
+- Tests come first on purpose. The dependency graph schedules each group's test task before its implementation tasks.
+- The graph lists only incomplete leaf tasks. Groups 1 to 4 are done, and checkpoint tasks are left out because they gate a group rather than produce code.
+- Groups 5 and 6 are independent of each other and both build on the finished probing and spatial APIs. Tasks 5.4 and 6.4 both edit `src/index.ts`, so they sit in different waves.
+- Task 6.5 runs last so the README describes the final exports.
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["5.1", "6.1"] },
+    { "id": 1, "tasks": ["5.2", "6.2"] },
+    { "id": 2, "tasks": ["5.3", "6.3"] },
+    { "id": 3, "tasks": ["5.4"] },
+    { "id": 4, "tasks": ["6.4"] },
+    { "id": 5, "tasks": ["6.5"] }
+  ]
+}
+```

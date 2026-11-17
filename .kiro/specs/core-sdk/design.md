@@ -9,7 +9,7 @@
 
 Geometry is exact within stated tolerances. The mapping from geometry to sound is stylized: perceptual, monotonic, and tunable (ADR-0001). The package is publishable but not published by this spec (ADR-0003).
 
-## Module layout
+## Architecture
 
 ```mermaid
 graph TD
@@ -61,7 +61,7 @@ This restates `core-sdk.md`; the code must follow it exactly.
 - Relative bearing of a point `p` from listener `L` is `normalizeAngle(atan2(p.y - L.y, p.x - L.x) - L.heading)`. When `p` equals `L.position`, the bearing is `0`.
 - Web Audio boundary: world `(x, y)` maps to audio `(x, 0, y)`. Listener up is `(0, 1, 0)` and forward is `(cos h, 0, sin h)`. Audio right is `forward x up = (-sin h, 0, cos h)`, which is world right mapped to audio space. No other mapping is allowed.
 
-## Public API
+## Components and Interfaces
 
 Names below are final for v1. TSDoc in code repeats the units.
 
@@ -233,7 +233,9 @@ export function createSonarRenderer(canvas: HTMLCanvasElement, options?: SonarRe
 
 The app owns canvas sizing (`width`, `height`, device pixel ratio). The renderer draws in the canvas's current pixel size.
 
-## Scene format
+## Data Models
+
+The scene types are listed under "Components and Interfaces" (Scene model). This section defines their `.echocore.json` file format.
 
 ### File shape
 
