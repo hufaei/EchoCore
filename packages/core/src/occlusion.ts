@@ -1,3 +1,4 @@
+import { assertFinitePoint, orient } from './geometry.js';
 import type { Scene, Vec2 } from './scene.js';
 
 /**
@@ -14,5 +15,22 @@ import type { Scene, Vec2 } from './scene.js';
  * @throws RangeError when a point is not finite.
  */
 export function wallsBetween(scene: Scene, from: Vec2, to: Vec2): number {
-  throw new Error('wallsBetween is not implemented yet');
+  assertFinitePoint(from, 'wallsBetween from');
+  assertFinitePoint(to, 'wallsBetween to');
+  // `orient(p, q, w)` and `orient(q, p, w)` are not exact negations in floating point, so both
+  // call orders must feed the same operands to every computation for the result to be symmetric.
+  const fromFirst = from.x < to.x || (from.x === to.x && from.y <= to.y);
+  const p = fromFirst ? from : to;
+  const q = fromFirst ? to : from;
+  let count = 0;
+  for (const { a, b } of scene.walls) {
+    // Compare signs, not raw products: a product of two tiny orientations can underflow to 0.
+    const s3 = Math.sign(orient(a, b, p));
+    const s4 = Math.sign(orient(a, b, q));
+    if (s3 * s4 >= 0) continue;
+    const s1 = Math.sign(orient(p, q, a));
+    const s2 = Math.sign(orient(p, q, b));
+    if (s1 * s2 <= 0 && (s1 !== 0 || s2 !== 0)) count++;
+  }
+  return count;
 }
