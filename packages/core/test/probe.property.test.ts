@@ -2,9 +2,9 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { probe, wallsBetween } from '../src/index.js';
 import type { ProbeOptions, RayHit, Scene, Vec2, Wall } from '../src/index.js';
-import { finiteIn, probeCaseArb, probeEdgeCaseArb } from './arbitraries.js';
-
-const TWO_PI = 2 * Math.PI;
+import { createTuning, spatialize } from '../src/spatial.js';
+import { finiteIn, headingArb, probeCaseArb, probeEdgeCaseArb, tuningOverridesArb } from './arbitraries.js';
+import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 
 // Random scenes mixed with constructed edge cases (parallel walls, boxes, on-wall origins,
 // rays aimed at endpoints and corners).
@@ -22,12 +22,6 @@ function wallById(scene: Scene, id: string): Wall {
   return wall as Wall;
 }
 
-/** Gap between two angles modulo a whole turn, in `[0, PI]`. */
-function angleGap(a: number, b: number): number {
-  const d = Math.abs(a - b) % TWO_PI;
-  return Math.min(d, TWO_PI - d);
-}
-
 /** Ray angles from the design formula, before normalization. */
 function designAngles(options: ProbeOptions): number[] {
   const { rayCount, fan } = options;
@@ -36,36 +30,6 @@ function designAngles(options: ProbeOptions): number[] {
     if (rayCount === 1) return fan.heading;
     return fan.heading - fan.spread / 2 + (i * fan.spread) / (rayCount - 1);
   });
-}
-
-interface Candidate {
-  readonly wallId: string;
-  readonly t: number; // meters along the ray
-  readonly u: number; // position along the wall, 0 at `a`, 1 at `b`
-  readonly sin: number; // |sin| of the angle between the ray and the wall
-}
-
-const ORACLE_U_SLACK = 1e-6;
-
-/**
- * Brute-force oracle, independent of geometry.ts: solves `P + t D = A + u (B - A)` for every wall
- * by Cramer's rule on the 2x2 system `[D, -E] [t, u]^T = A - P`.
- */
-function oracleCandidates(walls: readonly Wall[], p: Vec2, d: Vec2, maxDistance: number): Candidate[] {
-  const found: Candidate[] = [];
-  for (const w of walls) {
-    const ex = w.b.x - w.a.x;
-    const ey = w.b.y - w.a.y;
-    const rx = w.a.x - p.x;
-    const ry = w.a.y - p.y;
-    const det = d.x * -ey - -ex * d.y;
-    if (det === 0) continue;
-    const t = (rx * -ey - -ex * ry) / det;
-    const u = (d.x * ry - rx * d.y) / det;
-    if (u < -ORACLE_U_SLACK || u > 1 + ORACLE_U_SLACK || t < 0 || t > maxDistance) continue;
-    found.push({ wallId: w.id, t, u, sin: Math.abs(det) / Math.hypot(ex, ey) });
-  }
-  return found;
 }
 
 // core-sdk Property 4: oracle agreement for first hits
@@ -86,15 +50,14 @@ test('the first hit of every ray is the nearest wall intersection found by brute
       for (const ray of result.rays) {
         const d = { x: Math.cos(ray.angle), y: Math.sin(ray.angle) };
         const candidates = oracleCandidates(scene.walls, origin, d, options.maxDistance);
-        const nearest = candidates.reduce<Candidate | undefined>((best, c) => (best === undefined || c.t < best.t ? c : best), undefined);
+        const nearest = nearestCandidate(candidates);
 
         if (nearest === undefined) {
           expect(ray.hit).toBeNull();
           continue;
         }
         // Ill-conditioned rays are excluded one by one: near a wall endpoint or near parallel.
-        const nearEndpoint = Math.abs(nearest.u) <= 1e-6 || Math.abs(nearest.u - 1) <= 1e-6;
-        if (nearEndpoint || nearest.sin < 1e-6) continue;
+        if (isIllConditioned(nearest)) continue;
 
         expect(ray.hit, `oracle expects wall ${nearest.wallId} at t = ${nearest.t}`).not.toBeNull();
         const hit = ray.hit as RayHit;
@@ -228,25 +191,33 @@ const freePointNear = (bounds: Scene['bounds']): fc.Arbitrary<Vec2> =>
   fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) });
 
 // core-sdk Property 8: finite output
-test('probe and wallsBetween return only finite numbers for valid input', () => {
+test('probe, wallsBetween, and spatialize return only finite numbers for valid input', () => {
   const finiteCase = anyProbeCase.chain((c) =>
-    fc.record({ c: fc.constant(c), onWall: pointOnSomeWall(c.scene.walls), free: freePointNear(c.scene.bounds) }),
+    fc.record({
+      c: fc.constant(c),
+      onWall: pointOnSomeWall(c.scene.walls),
+      free: freePointNear(c.scene.bounds),
+      heading: headingArb,
+      overrides: tuningOverridesArb,
+    }),
   );
 
   fc.assert(
-    fc.property(finiteCase, ({ c: { scene, origin, options }, onWall, free }) => {
+    fc.property(finiteCase, ({ c: { scene, origin, options }, onWall, free, heading, overrides }) => {
       expectAllFinite(probe(scene, origin, options), 'probe');
+      const tuning = createTuning(overrides);
 
-      // Every ordered pair, including a point with itself (zero-length path).
+      // Every ordered pair, including a point with itself (zero distance, where the bearing and
+      // the distance-based ratios are most likely to divide by zero).
       const points = [origin, free, ...(onWall === undefined ? [] : [onWall])];
       for (const from of points) {
         for (const to of points) {
           const count = wallsBetween(scene, from, to);
           expect(Number.isInteger(count) && count >= 0, `wallsBetween(${JSON.stringify(from)}, ${JSON.stringify(to)}) = ${count}`).toBe(true);
+          // The listener stands at `from`; the real wall count feeds the mapping, as apps do.
+          expectAllFinite(spatialize({ position: from, heading }, to, count, tuning), 'spatialize');
         }
       }
-
-      // Group 4 extends this property with `expectAllFinite(spatialize(...), 'spatialize')` here.
     }),
   );
 });
