@@ -101,6 +101,16 @@ describe('createTuning', () => {
     expect(createTuning({ maxGain: 0, wallGain: 1 })).toEqual({ ...DEFAULT_TUNING, maxGain: 0, wallGain: 1 });
   });
 
+  // A typo on a hearing-safety field must not leave the default in place unnoticed.
+  test('rejects an unknown key with a RangeError naming it', () => {
+    const typo: Record<string, number> = { maxgain: 0.5 };
+    expect(rangeErrorFrom(typo as Partial<Tuning>).message).toContain('maxgain');
+  });
+
+  test('rejects a known key given as undefined instead of keeping the default', () => {
+    expect(rangeErrorFrom({ maxGain: undefined }).message).toContain('maxGain');
+  });
+
   test('merges overrides into the defaults and returns a frozen object', () => {
     expect(createTuning()).toEqual(DEFAULT_TUNING);
     const tuning = createTuning({ rolloff: 2 });

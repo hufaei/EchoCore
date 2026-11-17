@@ -110,10 +110,16 @@ const FIELD_RANGES: Readonly<Record<keyof Tuning, readonly [check: (v: number) =
  *
  * @param overrides - Fields to change. Each must be finite and inside the range in its {@link Tuning} TSDoc.
  * @returns A new frozen tuning.
- * @throws RangeError naming the field when a value is out of range or not finite, or when
- *   `minLowpassHz > maxLowpassHz` or `pitchFar > pitchNear`.
+ * @throws RangeError naming the key when an own enumerable key of `overrides` is not a
+ *   {@link Tuning} field; naming the field when a value is out of range or not finite
+ *   (including an explicit `undefined`), or when `minLowpassHz > maxLowpassHz` or
+ *   `pitchFar > pitchNear`.
  */
 export function createTuning(overrides?: Partial<Tuning>): Tuning {
+  for (const key of Object.keys(overrides ?? {})) {
+    // A typo such as `maxgain` must not silently leave a hearing-safety default in place.
+    if (!Object.hasOwn(FIELD_RANGES, key)) throw new RangeError(`Tuning has no field named ${key}`);
+  }
   const tuning: Tuning = { ...DEFAULT_TUNING, ...overrides };
   for (const field of Object.keys(FIELD_RANGES) as (keyof Tuning)[]) {
     const value = tuning[field];

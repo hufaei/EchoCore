@@ -406,6 +406,8 @@ The `max` keeps `pitchRatio` in `[pitchFar, pitchNear]`, because for extreme rat
 
 `createTuning(overrides)` merges overrides into `DEFAULT_TUNING`, checks each field against the ranges in the `Tuning` TSDoc (all finite), checks `minLowpassHz <= maxLowpassHz` and `pitchFar <= pitchNear`, and returns a frozen object. It throws `RangeError` naming the field.
 
+An override key that is not a `Tuning` field also throws `RangeError` naming the key, as `parseScene` reports unknown keys, so that a typo such as `maxgain` on a hearing-safety field is never silently ignored. Only own enumerable string keys of `overrides` are checked; inherited keys are ignored. A known key given as `undefined` is not treated as absent: it replaces the default and fails the finiteness check (`got undefined`).
+
 ## Audio adapter
 
 ### Graph
