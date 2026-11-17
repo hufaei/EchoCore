@@ -585,7 +585,7 @@ _Requirements: R7.5_
 
 ### Property 13: rigid-motion invariance
 
-For every scene, listener, and rigid motion (rotation in `[-PI, PI]`, translation up to 1000 m), distances from `spatialize` are unchanged within `1e-6` m, relative bearings within `1e-6` rad (compared as angles, modulo `2 * PI`), gains within `1e-9`, and first-hit distances from a fan probe whose heading rotates with the scene within `1e-6` m. Points closer than 1 mm to the listener are filtered (their bearing is ill-conditioned), and near-endpoint and near-parallel rays are filtered as in Property 4. Transformed scenes are used directly, without `parseScene`, because they may leave the original bounds.
+For every scene, listener, and rigid motion (rotation in `[-PI, PI]`, translation up to 1000 m), distances from `spatialize` are unchanged within `1e-6` m, relative bearings within `1e-6` rad (compared as angles, modulo `2 * PI`), gains within `1e-9`, and first-hit distances from a fan probe whose heading rotates with the scene within `1e-6` m. Points closer than 1 mm to the listener are filtered (their bearing is ill-conditioned), and near-endpoint and near-parallel rays are filtered as in Property 4, judged in both the original and the moved configuration. A ray whose oracle nearest candidate has `t` below `1e-6` m in either configuration (the ray starts on, or within rounding of, a wall) is also excluded. Transformed scenes are used directly, without `parseScene`, because they may leave the original bounds.
 
 _Requirements: R7.7, R5.4_
 
