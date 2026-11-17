@@ -44,22 +44,22 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.1, R10.2_
   - [x] 2.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 3. Ray probing and occlusion
-  - [ ] 3.1 Write the probing and occlusion tests
+- [x] 3. Ray probing and occlusion
+  - [x] 3.1 Write the probing and occlusion tests
     - `test/probe.property.test.ts`: Properties 4, 5, 6, 7, and 8 (probe and `wallsBetween` part). The Property 4 oracle is written independently of `src/geometry.ts`.
     - `test/occlusion.property.test.ts`: Property 9.
     - `test/probe.test.ts` and `test/occlusion.test.ts`: the corner example, the exact-tie example in both wall orders, parallel ray, origin on a wall, closed box with 16 bounces, fan angles, shared corner counts 2, endpoint on a wall's line counts 0, `from === to`.
     - _Requirements: R5, R6_
     - _Properties: 4, 5, 6, 7, 8, 9_
-  - [ ] 3.2 Implement `src/geometry.ts` (internal vector helpers, intersection, orientation)
+  - [x] 3.2 Implement `src/geometry.ts` (internal vector helpers, intersection, orientation)
     - _Requirements: R5.3, R5.4, R6.1_
-  - [ ] 3.3 Implement `probe` in `src/probe.ts` with options validation
+  - [x] 3.3 Implement `probe` in `src/probe.ts` with options validation
     - _Requirements: R5.1 to R5.9_
-  - [ ] 3.4 Implement `wallsBetween` in `src/occlusion.ts` with canonical endpoint order
+  - [x] 3.4 Implement `wallsBetween` in `src/occlusion.ts` with canonical endpoint order
     - _Requirements: R6.1 to R6.3_
-  - [ ] 3.5 Export the probing API from `src/index.ts` with TSDoc
+  - [x] 3.5 Export the probing API from `src/index.ts` with TSDoc
     - _Requirements: R10.1, R10.2_
-  - [ ] 3.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 3.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 4. Spatial mapping
   - [ ] 4.1 Write the spatial mapping tests
