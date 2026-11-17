@@ -61,19 +61,19 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.1, R10.2_
   - [x] 3.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 4. Spatial mapping
-  - [ ] 4.1 Write the spatial mapping tests
+- [x] 4. Spatial mapping
+  - [x] 4.1 Write the spatial mapping tests
     - `test/spatial.property.test.ts`: Properties 10, 11, 12, and 13.
     - Extend the Property 8 test to cover `spatialize`.
     - `test/spatial.test.ts`: `createTuning` rejects each out-of-range field; rear dulling lowers the cutoff.
     - _Requirements: R7_
     - _Properties: 8, 10, 11, 12, 13_
-  - [ ] 4.2 Implement `relativeBearing`, `spatialize`, `DEFAULT_TUNING`, and `createTuning` in `src/spatial.ts`
+  - [x] 4.2 Implement `relativeBearing`, `spatialize`, `DEFAULT_TUNING`, and `createTuning` in `src/spatial.ts`
     - Use the formulas and default values in the design; cite ADR-0001 in the module TSDoc.
     - _Requirements: R7.1 to R7.9_
-  - [ ] 4.3 Export the spatial API from `src/index.ts` with TSDoc
+  - [x] 4.3 Export the spatial API from `src/index.ts` with TSDoc
     - _Requirements: R10.1, R10.2_
-  - [ ] 4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 5. Audio adapter
   - [ ] 5.1 Write the audio helper tests
