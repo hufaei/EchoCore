@@ -120,7 +120,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 2. THE core SHALL export `DEFAULT_TUNING` and `createTuning(overrides)`, which validates overrides and throws a `RangeError` for out-of-range values.
 3. EVERY gain THE mapping returns SHALL lie in `[0, maxGain]`, and `maxGain` SHALL be at most `1`.
 4. WITH everything else fixed, more distance or more occluding walls SHALL never increase gain, low-pass cutoff, or pitch ratio, and SHALL never decrease echo delay.
-5. THE pan SHALL be positive for relative bearings in `(0, PI)`, negative for `(-PI, 0)`, and exactly `0` at `0` and `PI`.
+5. THE pan SHALL be positive for relative bearings in `(0, PI)`, negative for `(-PI, 0)`, and exactly `0` at `0` and `PI`. This is a geometric guarantee only: whether a listener can tell front from back depends on the browser's HRTF and is not promised; the rear low-pass dulling (R7.6) and turning are the aids for front/back.
 6. WHEN the point is behind the listener (absolute bearing greater than `PI / 2`), THE mapping SHALL lower the low-pass cutoff by the tuning's rear factor.
 7. WHEN the whole scene and the listener are translated or rotated together, distances, relative bearings, and gains SHALL stay equal within a stated tolerance.
 8. FOR valid input, THE mapping output SHALL contain no `NaN` or `Infinity`.

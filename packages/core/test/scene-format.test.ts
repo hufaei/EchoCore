@@ -107,6 +107,97 @@ describe.each([
   });
 });
 
+describe.each(['walls', 'emitters'] as const)('%s tag count limit', (list) => {
+  test('exactly the limit of valid tags is accepted', () => {
+    const tags = Array.from({ length: SCENE_LIMITS.maxTags }, (_, i) => `t${i}`);
+    const scene = parsedScene(sample((d) => void (d[list][0].tags = tags)));
+    expect(scene[list][0]?.tags).toStrictEqual(tags);
+  });
+
+  test('one over the limit gives exactly one error at the tags and skips its items', () => {
+    // Every tag is invalid too; any item error would prove the items were not skipped.
+    const input = sample((d) => void (d[list][0].tags = Array.from({ length: SCENE_LIMITS.maxTags + 1 }, () => '')));
+    expect(pathsOf(input)).toStrictEqual([`${list}[0].tags`]);
+  });
+});
+
+// Dependent checks run only on valid inputs, so one bad value gives one error, not a cascade.
+const sortedPathsOf = (input: unknown): string[] => pathsOf(input).sort();
+
+describe('the degenerate-wall check needs both endpoints valid', () => {
+  test.each([
+    {
+      // 0.0005 m long: degenerate, if the out-of-range endpoint were checked.
+      name: 'an out-of-range endpoint',
+      change: (d: Doc) => void Object.assign(d.walls[0], { a: { x: 40.0005, y: 0 }, b: { x: 40, y: 0 } }),
+      paths: ['walls[0].a.x'],
+    },
+    {
+      // Degenerate, if the bad coordinate were read as 0.
+      name: 'a non-finite endpoint',
+      change: (d: Doc) => void Object.assign(d.walls[0], { a: { x: Number.NaN, y: 0 }, b: { x: 0, y: 0 } }),
+      paths: ['walls[0].a.x'],
+    },
+    {
+      // With a bad bound, range checks are skipped, so out-of-range endpoints count as valid.
+      name: 'out-of-range endpoints while a bound is invalid',
+      change: (d: Doc) => {
+        d.bounds.width = -5;
+        Object.assign(d.walls[0], { a: { x: 999, y: 0 }, b: { x: 999, y: 0 } });
+      },
+      paths: ['bounds.width', 'walls[0]'],
+    },
+    {
+      name: 'endpoints that are valid except for an unknown key on a point',
+      change: (d: Doc) => void Object.assign(d.walls[0], { a: { x: 0, y: 0, z: 1 }, b: { x: 0.0005, y: 0 } }),
+      paths: ['walls[0]', 'walls[0].a.z'],
+    },
+    {
+      name: 'endpoints that are valid with an unknown key on the wall',
+      change: (d: Doc) => void Object.assign(d.walls[0], { b: { x: 0.0005, y: 0 }, colour: 'red' }),
+      paths: ['walls[0]', 'walls[0].colour'],
+    },
+  ])('$name', ({ change, paths }) => {
+    expect(sortedPathsOf(sample(change))).toStrictEqual(paths);
+  });
+});
+
+describe('the duplicate-id check', () => {
+  const wallAt = (id: unknown, x: number): Doc => ({ id, a: { x, y: 10 }, b: { x, y: 20 } });
+
+  test('an invalid id does not take part: a repeat gets only the invalid-id error', () => {
+    const input = sample((d) => void (d.walls = [wallAt('i'.repeat(65), 1), wallAt('i'.repeat(65), 2)]));
+    expect(sortedPathsOf(input)).toStrictEqual(['walls[0].id', 'walls[1].id']);
+    // The same rule fires at both paths; a duplicate error would add a second error at walls[1].id.
+    const errors = errorsOf(parseScene(input));
+    expect(errors.filter((e) => e.path === 'walls[1].id').map((e) => e.message)).toStrictEqual([errorAt(input, 'walls[0].id').message]);
+  });
+
+  test('an invalid id does not take part: a later valid id with the same text is accepted', () => {
+    expect(sortedPathsOf(sample((d) => void (d.walls = [wallAt(7, 1), wallAt('7', 2)])))).toStrictEqual(['walls[0].id']);
+  });
+
+  test.each([
+    {
+      name: 'a wall with an out-of-range endpoint',
+      change: (d: Doc) => void (d.walls = [{ ...wallAt('w', 1), b: { x: 41, y: 20 } }, wallAt('w', 2)]),
+      paths: ['walls[0].b.x', 'walls[1].id'],
+    },
+    {
+      name: 'a degenerate wall',
+      change: (d: Doc) => void (d.walls = [{ ...wallAt('w', 1), b: { x: 1, y: 10 } }, wallAt('w', 2)]),
+      paths: ['walls[0]', 'walls[1].id'],
+    },
+    {
+      name: 'an emitter with a null position',
+      change: (d: Doc) => void (d.emitters = [{ id: 'e', position: null }, { id: 'e', position: { x: 1, y: 1 } }]),
+      paths: ['emitters[0].position', 'emitters[1].id'],
+    },
+  ])('a valid id takes part even in $name, so the later reuse is reported', ({ change, paths }) => {
+    expect(sortedPathsOf(sample(change))).toStrictEqual(paths);
+  });
+});
+
 test('error collection stops at SCENE_LIMITS.maxErrors', () => {
   const input = sample((d) => void (d.emitters = Array.from({ length: 100 }, () => ({ id: '', position: { x: -1, y: -1 } }))));
   expect(errorsOf(parseScene(input))).toHaveLength(SCENE_LIMITS.maxErrors);
@@ -264,8 +355,6 @@ test.each([
   { name: 'empty id', change: (d: Doc) => void (d.walls[0].id = ''), error: 'walls[0].id' },
   { name: 'tag of 32 code units', change: (d: Doc) => void (d.emitters[0].tags = ['t'.repeat(32)]), error: null },
   { name: 'tag of 33 code units', change: (d: Doc) => void (d.emitters[0].tags = ['t'.repeat(33)]), error: 'emitters[0].tags[0]' },
-  { name: '16 tags', change: (d: Doc) => void (d.emitters[0].tags = Array.from({ length: 16 }, (_, i) => `t${i}`)), error: null },
-  { name: '17 tags', change: (d: Doc) => void (d.emitters[0].tags = Array.from({ length: 17 }, (_, i) => `t${i}`)), error: 'emitters[0].tags' },
   { name: 'meta name of 200 code units', change: (d: Doc) => void (d.meta.name = 'n'.repeat(200)), error: null },
   { name: 'meta source of 100 astral characters (200 code units)', change: (d: Doc) => void (d.meta.source = astral(100)), error: null },
   { name: 'meta source of 201 code units', change: (d: Doc) => void (d.meta.source = 's'.repeat(201)), error: 'meta.source' },

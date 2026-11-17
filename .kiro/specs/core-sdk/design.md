@@ -184,7 +184,7 @@ export function relativeBearing(listener: Listener, point: Vec2): number;
 export function spatialize(listener: Listener, point: Vec2, occludingWalls: number, tuning?: Tuning): SpatialCue;
 ```
 
-`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. It assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
+`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. `spatialize` and `relativeBearing` throw `RangeError` when `listener.heading` is not finite, wherever the point is, including at the listener position. `spatialize` assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
 
 ### Audio adapter
 
@@ -380,9 +380,11 @@ All formulas are stylized and tunable (ADR-0001). Let `d` be the distance, `b` t
 | `gain` | `maxGain * (refDistance / max(d, refDistance)) ^ rolloff * wallGain ^ w` |
 | `lowpassHz` | `max(minLowpassHz, maxLowpassHz * wallLowpassFactor ^ w * (abs(b) > PI / 2 ? rearLowpassFactor : 1))` |
 | `delaySeconds` | `min(maxDelaySeconds, d * delayPerMeter)` |
-| `pitchRatio` | `pitchNear + (pitchFar - pitchNear) * min(1, d / pitchDistance)` |
+| `pitchRatio` | `max(pitchFar, pitchNear + (pitchFar - pitchNear) * min(1, d / pitchDistance))` |
 
 `pan` is set to exactly `0` at `0` and `PI` because `Math.sin(Math.PI)` is about `1.2e-16`. For every other normalized bearing, `Math.sin` has the correct sign.
+
+The `max` keeps `pitchRatio` in `[pitchFar, pitchNear]`, because for extreme ratios such as `pitchNear = 1e17, pitchFar = 1` rounding can push the interpolation below `pitchFar` (to `0` in that case).
 
 `DEFAULT_TUNING`:
 
@@ -403,6 +405,8 @@ All formulas are stylized and tunable (ADR-0001). Let `d` be the distance, `b` t
 | `pitchDistance` | `20` | Pitch stops falling beyond 20 m |
 
 `createTuning(overrides)` merges overrides into `DEFAULT_TUNING`, checks each field against the ranges in the `Tuning` TSDoc (all finite), checks `minLowpassHz <= maxLowpassHz` and `pitchFar <= pitchNear`, and returns a frozen object. It throws `RangeError` naming the field.
+
+An override key that is not a `Tuning` field also throws `RangeError` naming the key, as `parseScene` reports unknown keys, so that a typo such as `maxgain` on a hearing-safety field is never silently ignored. Only own enumerable string keys of `overrides` are checked; inherited keys are ignored. A known key given as `undefined` is not treated as absent: it replaces the default and fails the finiteness check (`got undefined`).
 
 ## Audio adapter
 
@@ -585,7 +589,7 @@ _Requirements: R7.5_
 
 ### Property 13: rigid-motion invariance
 
-For every scene, listener, and rigid motion (rotation in `[-PI, PI]`, translation up to 1000 m), distances from `spatialize` are unchanged within `1e-6` m, relative bearings within `1e-6` rad (compared as angles, modulo `2 * PI`), gains within `1e-9`, and first-hit distances from a fan probe whose heading rotates with the scene within `1e-6` m. Points closer than 1 mm to the listener are filtered (their bearing is ill-conditioned), and near-endpoint and near-parallel rays are filtered as in Property 4. Transformed scenes are used directly, without `parseScene`, because they may leave the original bounds.
+For every scene, listener, and rigid motion (rotation in `[-PI, PI]`, translation up to 1000 m), distances from `spatialize` are unchanged within `1e-6` m, relative bearings within `1e-6` rad (compared as angles, modulo `2 * PI`), gains within `1e-9`, and first-hit distances from a fan probe whose heading rotates with the scene within `1e-6` m. Points closer than 1 mm to the listener are filtered (their bearing is ill-conditioned), and near-endpoint and near-parallel rays are filtered as in Property 4, judged in both the original and the moved configuration. A ray whose oracle nearest candidate has `t` below `1e-6` m in either configuration (the ray starts on, or within rounding of, a wall) is also excluded. Transformed scenes are used directly, without `parseScene`, because they may leave the original bounds.
 
 _Requirements: R7.7, R5.4_
 

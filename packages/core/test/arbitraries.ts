@@ -2,7 +2,7 @@
 // in the core-sdk design. Later property tests reuse these, so keep them spec-faithful.
 import fc from 'fast-check';
 import { SCENE_LIMITS, normalizeAngle } from '../src/index.js';
-import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Vec2, Wall } from '../src/index.js';
+import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Tuning, Vec2, Wall } from '../src/index.js';
 
 export type Bounds = Scene['bounds'];
 
@@ -29,6 +29,13 @@ export const boundsArb: fc.Arbitrary<Bounds> = fc.record(
 /** Point with `x` in `[0, width]` and `y` in `[0, height]`, in meters. */
 export const pointIn = (bounds: Bounds): fc.Arbitrary<Vec2> =>
   fc.record({ x: finiteIn(0, bounds.width), y: finiteIn(0, bounds.height) }, plain);
+
+/**
+ * Finite point that may lie outside `bounds`, with `x` in `[-width, 2 * width]` and `y` in
+ * `[-height, 2 * height]`, in meters. For APIs that accept any finite point.
+ */
+export const freePointNear = (bounds: Bounds): fc.Arbitrary<Vec2> =>
+  fc.record({ x: finiteIn(-bounds.width, 2 * bounds.width), y: finiteIn(-bounds.height, 2 * bounds.height) });
 
 /** Already-normalized heading in `(-PI, PI]`, in radians. */
 export const headingArb: fc.Arbitrary<number> = finiteIn(-Math.PI, Math.PI).map(normalizeAngle);
@@ -213,8 +220,11 @@ const edgeSceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
     })),
 );
 
-// A point on a wall: exactly an endpoint, or interpolated as `a + s * (b - a)`.
-const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
+/**
+ * A point on one of `walls` (which must be non-empty): exactly an endpoint, or interpolated as
+ * `a + s * (b - a)` with `s` in `[0, 1]`. Interpolated points may lie a rounding error off the wall.
+ */
+export const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
   fc
     .constantFrom(...walls)
     .chain((w) =>
@@ -261,3 +271,43 @@ export const probeEdgeCaseArb: fc.Arbitrary<ProbeCase> = edgeSceneArb.chain((sce
       ),
     );
 });
+
+// ---------------------------------------------------------------------------------------------
+// Spatial mapping inputs
+// ---------------------------------------------------------------------------------------------
+
+/** Finite double in `(0, max]`. */
+const positiveUpTo = (max: number): fc.Arbitrary<number> => fc.double({ min: 0, max, minExcluded: true, noNaN: true });
+
+// The `Tuning` ranges have no upper limits beyond finiteness, so the generators use the whole
+// finite range; fast-check spreads doubles across magnitudes, so ordinary values still appear.
+const positiveFinite = positiveUpTo(Number.MAX_VALUE);
+const nonNegativeFinite = finiteIn(0, Number.MAX_VALUE);
+
+const independentTuningFieldsArb = fc.record(
+  {
+    maxGain: finiteIn(0, 1),
+    refDistance: positiveFinite,
+    rolloff: nonNegativeFinite,
+    wallGain: finiteIn(0, 1),
+    wallLowpassFactor: positiveUpTo(1),
+    rearLowpassFactor: positiveUpTo(1),
+    delayPerMeter: nonNegativeFinite,
+    maxDelaySeconds: nonNegativeFinite,
+    pitchDistance: positiveFinite,
+  },
+  { ...plain, requiredKeys: [] },
+);
+
+// Cross-checked fields are overridden together, so that merging with `DEFAULT_TUNING` cannot
+// break `minLowpassHz <= maxLowpassHz` or `pitchFar <= pitchNear`.
+const lowpassPairArb = positiveFinite.chain((maxLowpassHz) => positiveUpTo(maxLowpassHz).map((minLowpassHz) => ({ maxLowpassHz, minLowpassHz })));
+const pitchPairArb = positiveFinite.chain((pitchNear) => positiveUpTo(pitchNear).map((pitchFar) => ({ pitchNear, pitchFar })));
+
+/**
+ * Valid `createTuning` overrides: any subset of fields, each inside its `Tuning` range (finite),
+ * with the cross-checked pairs either both present or both absent. `{}` is included.
+ */
+export const tuningOverridesArb: fc.Arbitrary<Partial<Tuning>> = fc
+  .tuple(independentTuningFieldsArb, fc.option(lowpassPairArb, { nil: undefined }), fc.option(pitchPairArb, { nil: undefined }))
+  .map(([fields, lowpass, pitch]) => ({ ...fields, ...lowpass, ...pitch }));
