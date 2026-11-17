@@ -380,9 +380,11 @@ All formulas are stylized and tunable (ADR-0001). Let `d` be the distance, `b` t
 | `gain` | `maxGain * (refDistance / max(d, refDistance)) ^ rolloff * wallGain ^ w` |
 | `lowpassHz` | `max(minLowpassHz, maxLowpassHz * wallLowpassFactor ^ w * (abs(b) > PI / 2 ? rearLowpassFactor : 1))` |
 | `delaySeconds` | `min(maxDelaySeconds, d * delayPerMeter)` |
-| `pitchRatio` | `pitchNear + (pitchFar - pitchNear) * min(1, d / pitchDistance)` |
+| `pitchRatio` | `max(pitchFar, pitchNear + (pitchFar - pitchNear) * min(1, d / pitchDistance))` |
 
 `pan` is set to exactly `0` at `0` and `PI` because `Math.sin(Math.PI)` is about `1.2e-16`. For every other normalized bearing, `Math.sin` has the correct sign.
+
+The `max` keeps `pitchRatio` in `[pitchFar, pitchNear]`, because for extreme ratios such as `pitchNear = 1e17, pitchFar = 1` rounding can push the interpolation below `pitchFar` (to `0` in that case).
 
 `DEFAULT_TUNING`:
 

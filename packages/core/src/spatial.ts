@@ -186,6 +186,10 @@ export function spatialize(
   const lowpassHz = Math.max(t.minLowpassHz, t.maxLowpassHz * t.wallLowpassFactor ** w * rear);
   // An overflowing product becomes Infinity, which `min` caps.
   const delaySeconds = Math.min(t.maxDelaySeconds, distance * t.delayPerMeter);
-  const pitchRatio = t.pitchNear + (t.pitchFar - t.pitchNear) * Math.min(1, distance / t.pitchDistance);
+  // Rounding can land below pitchFar for extreme pitchNear / pitchFar ratios.
+  const pitchRatio = Math.max(
+    t.pitchFar,
+    t.pitchNear + (t.pitchFar - t.pitchNear) * Math.min(1, distance / t.pitchDistance),
+  );
   return { distance, bearing, pan, gain, lowpassHz, delaySeconds, pitchRatio };
 }

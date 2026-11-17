@@ -129,6 +129,12 @@ describe('spatialize', () => {
     expect(cue.pitchRatio).toBeCloseTo(pitchRatio, 12);
   });
 
+  // Regression: `1 - 1e17` rounds to `-1e17`, so the interpolation alone gave 0, below pitchFar.
+  test('pitch never drops below pitchFar for an extreme pitchNear / pitchFar ratio', () => {
+    const tuning = createTuning({ pitchNear: 1e17, pitchFar: 1 });
+    expect(spatialize(listener, p(10 + 2 * tuning.pitchDistance, 10), 0, tuning).pitchRatio).toBe(1);
+  });
+
   // The world convention: y grows south, so north is heading -PI / 2 and east is on the right.
   test('facing north, an emitter to the east is on the right', () => {
     const cue = spatialize({ position: p(10, 10), heading: -Math.PI / 2 }, p(15, 10), 0);
