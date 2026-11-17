@@ -48,7 +48,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
   - [ ] 3.1 Write the probing and occlusion tests
     - `test/probe.property.test.ts`: Properties 4, 5, 6, 7, and 8 (probe and `wallsBetween` part). The Property 4 oracle is written independently of `src/geometry.ts`.
     - `test/occlusion.property.test.ts`: Property 9.
-    - `test/probe.test.ts` and `test/occlusion.test.ts`: the corner example, parallel ray, origin on a wall, closed box with 16 bounces, fan angles, shared corner counts 2, endpoint on a wall's line counts 0, `from === to`.
+    - `test/probe.test.ts` and `test/occlusion.test.ts`: the corner example, the exact-tie example in both wall orders, parallel ray, origin on a wall, closed box with 16 bounces, fan angles, shared corner counts 2, endpoint on a wall's line counts 0, `from === to`.
     - _Requirements: R5, R6_
     - _Properties: 4, 5, 6, 7, 8, 9_
   - [ ] 3.2 Implement `src/geometry.ts` (internal vector helpers, intersection, orientation)
