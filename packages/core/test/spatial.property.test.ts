@@ -93,7 +93,7 @@ const AXES = [
   { heading: -Math.PI / 2, x: 0, y: -1 },
 ] as const;
 
-const aheadOrBehindArb: fc.Arbitrary<{ listener: Listener; point: Vec2 }> = boundsArb
+const aheadOrBehindArb: fc.Arbitrary<{ listener: Listener; point: Vec2; expectedBearing: number }> = boundsArb
   .chain((bounds) =>
     fc.record({
       position: pointIn(bounds),
@@ -106,19 +106,28 @@ const aheadOrBehindArb: fc.Arbitrary<{ listener: Listener; point: Vec2 }> = boun
     listener: { position, heading: axis.heading },
     // `+ 0` turns `-0` into `0`, so the offset along the other axis is exactly zero.
     point: { x: position.x + side * distance * axis.x + 0, y: position.y + side * distance * axis.y + 0 },
+    expectedBearing: side === 1 ? 0 : Math.PI,
   }));
 
 // core-sdk Property 12: no channel inversion
 test('pan is positive on the right, negative on the left, and exactly 0 straight ahead or behind', () => {
+  const caseArb: fc.Arbitrary<{ listener: Listener; point: Vec2; expectedBearing?: number }> = fc.oneof(
+    listenerAndPointArb,
+    aheadOrBehindArb,
+  );
   fc.assert(
-    fc.property(fc.oneof(listenerAndPointArb, aheadOrBehindArb), ({ listener, point }) => {
+    fc.property(caseArb, ({ listener, point, expectedBearing }) => {
       const { bearing, pan } = spatialize(listener, point, 0);
       // The pan must agree with the public relative bearing, in its documented range.
       expect(bearing).toBe(relativeBearing(listener, point));
       expect(bearing).toBeGreaterThan(-Math.PI);
       expect(bearing).toBeLessThanOrEqual(Math.PI);
 
-      if (bearing === 0 || bearing === Math.PI) expect(pan).toBe(0);
+      // Exactly ahead or behind must stay exact, or the pan below would never be checked at 0.
+      if (expectedBearing !== undefined) {
+        expect(bearing).toBe(expectedBearing);
+        expect(pan).toBe(0);
+      } else if (bearing === 0 || bearing === Math.PI) expect(pan).toBe(0);
       else if (bearing > 0) expect(pan).toBeGreaterThan(0);
       else expect(pan).toBeLessThan(0);
     }),
