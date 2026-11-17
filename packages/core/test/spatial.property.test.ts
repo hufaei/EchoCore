@@ -195,9 +195,9 @@ test('moving the scene and the listener together keeps distances, bearings, gain
       // Property 4 oracle calls its nearest candidate ill-conditioned before or after the motion.
       // It can also flip the sign of `t` for a ray that starts on a wall, so a nearest candidate
       // closer than 1e-6 m skips the ray as well.
-      const illConditioned = (walls: readonly Wall[], origin: Vec2, angle: number): boolean => {
+      const illConditioned = (sceneWalls: readonly Wall[], origin: Vec2, angle: number): boolean => {
         const d = { x: Math.cos(angle), y: Math.sin(angle) };
-        const nearest = nearestCandidate(oracleCandidates(walls, origin, d, options.maxDistance));
+        const nearest = nearestCandidate(oracleCandidates(sceneWalls, origin, d, options.maxDistance));
         return nearest !== undefined && (isIllConditioned(nearest) || nearest.t < 1e-6);
       };
       before.rays.forEach((ray, i) => {

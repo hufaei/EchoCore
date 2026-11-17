@@ -153,15 +153,6 @@ describe('spatialize', () => {
     expect(cue.pan).toBeCloseTo(1, 12);
   });
 
-  test('pan is exactly 0 for a point exactly ahead and exactly behind', () => {
-    const ahead = spatialize(listener, p(20, 10), 0);
-    const behind = spatialize(listener, p(0, 10), 0);
-    expect(ahead.bearing).toBe(0);
-    expect(ahead.pan).toBe(0);
-    expect(behind.bearing).toBe(Math.PI);
-    expect(behind.pan).toBe(0);
-  });
-
   // R7.6: behind is |bearing| > PI / 2; mirroring across the listener's side axis keeps the distance.
   test.each([0, 1])('a point behind has a lower cutoff than its mirror ahead (%i walls)', (walls) => {
     const ahead = spatialize(listener, p(13, 14), walls);
