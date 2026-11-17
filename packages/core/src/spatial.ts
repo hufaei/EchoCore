@@ -65,7 +65,20 @@ export interface SpatialCue {
 }
 
 /**
- * Default tuning. Frozen. Values and their reasons are in the core-sdk design ("Spatial mapping").
+ * Default tuning. Frozen.
+ *
+ * - `maxGain` 0.8: headroom below full scale.
+ * - `refDistance` 1 m: full gain within arm's reach.
+ * - `rolloff` 1: inverse-distance loudness.
+ * - `wallGain` 0.4: each wall about -8 dB, clearly audible.
+ * - `maxLowpassHz` 20000: an open path is unfiltered.
+ * - `minLowpassHz` 300: muffled but still audible.
+ * - `wallLowpassFactor` 0.2: one wall drops the cutoff to 4 kHz.
+ * - `rearLowpassFactor` 0.6: behind sounds slightly duller.
+ * - `delayPerMeter` 0.03 s/m: about five times the physical round trip, so echoes are heard as echoes.
+ * - `maxDelaySeconds` 1.2: caps the delay for far hits.
+ * - `pitchNear` 1.5, `pitchFar` 0.75: near hits sound higher, like a parking sensor.
+ * - `pitchDistance` 20 m: pitch stops falling beyond 20 m.
  */
 export const DEFAULT_TUNING: Tuning = Object.freeze({
   maxGain: 0.8,
