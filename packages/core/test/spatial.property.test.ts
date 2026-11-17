@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { normalizeAngle, probe } from '../src/index.js';
-import type { Listener, Scene, Vec2 } from '../src/index.js';
+import type { Listener, Scene, Vec2, Wall } from '../src/index.js';
 import { createTuning, relativeBearing, spatialize } from '../src/spatial.js';
 import { boundsArb, fanArb, finiteIn, listenerIn, pointIn, probeOptionsArb, sceneArb, tuningOverridesArb } from './arbitraries.js';
 import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
@@ -192,13 +192,21 @@ test('moving the scene and the listener together keeps distances, bearings, gain
         ...options,
         fan: { ...options.fan, heading: options.fan.heading + motion.rotation },
       });
+      // Rounding in the motion can turn a graze into a hit or a miss, so a ray is skipped when the
+      // Property 4 oracle calls its nearest candidate ill-conditioned before or after the motion.
+      // It can also flip the sign of `t` for a ray that starts on a wall, so a nearest candidate
+      // closer than 1e-6 m skips the ray as well.
+      const illConditioned = (walls: readonly Wall[], origin: Vec2, angle: number): boolean => {
+        const d = { x: Math.cos(angle), y: Math.sin(angle) };
+        const nearest = nearestCandidate(oracleCandidates(walls, origin, d, options.maxDistance));
+        return nearest !== undefined && (isIllConditioned(nearest) || nearest.t < 1e-6);
+      };
       before.rays.forEach((ray, i) => {
-        // Rays the Property 4 oracle calls ill-conditioned (near an endpoint or parallel) are skipped.
-        const d = { x: Math.cos(ray.angle), y: Math.sin(ray.angle) };
-        const nearest = nearestCandidate(oracleCandidates(scene.walls, listener.position, d, options.maxDistance));
-        if (nearest !== undefined && isIllConditioned(nearest)) return;
+        const movedRay = after.rays[i];
+        if (illConditioned(scene.walls, listener.position, ray.angle)) return;
+        if (movedRay !== undefined && illConditioned(movedScene.walls, movedListener.position, movedRay.angle)) return;
 
-        const moved = after.rays[i]?.hit;
+        const moved = movedRay?.hit;
         if (ray.hit === null) {
           expect(moved, `ray ${i} misses before the motion`).toBeNull();
           return;
@@ -207,5 +215,70 @@ test('moving the scene and the listener together keeps distances, bearings, gain
         expect(Math.abs((moved?.distance ?? Number.NaN) - ray.hit.distance)).toBeLessThanOrEqual(1e-6);
       });
     }),
+    {
+      examples: [
+        [
+          {
+            // Regression (seed 1745801148): ray 0 grazes both walls from their shared near end at the
+            // listener (|sin| ~ 1e-9, u ~ 0). It misses before the motion and hits at distance 0
+            // after it, which only the moved-scene filter excuses.
+            scene: {
+              version: 1,
+              bounds: { width: 12.51928345334626, height: 5.683803074671895 },
+              walls: [
+                { id: 'w0', a: { x: 12.519283453346238, y: 0 }, b: { x: 1.0651294196270733e-227, y: 8.4e-323 } },
+                { id: 'w1', a: { x: 1.1920679467221553e-229, y: 6.029695331076181e-121 }, b: { x: 12.51928345334624, y: 0 } },
+              ],
+              emitters: [],
+            },
+            listener: { position: { x: 0, y: 0 }, heading: 0 },
+            extra: { x: 0, y: 0 },
+            walls: 0,
+            options: { rayCount: 2, maxDistance: 0.1, fan: { heading: 0, spread: 2.0000000000000005e-9 } },
+            motion: { rotation: 8.536796682996468e-308, translation: { x: 0, y: 0 } },
+          },
+        ],
+        [
+          {
+            // Regression (seed 724683968, reduced to the wall that matters): the listener sits on
+            // wall w within rounding. Ray 0 leaves it and misses before the motion, then hits w at
+            // distance ~0 after it; only the on-wall filter excuses it.
+            scene: {
+              version: 1,
+              bounds: { width: 1.000000000000002, height: 1.0000000000000004 },
+              walls: [
+                { id: 'w', a: { x: 6.532313266579449e-110, y: 1.696605913583133e-283 }, b: { x: 1.5945545870676753e-177, y: 0.01211967782425363 } },
+              ],
+              emitters: [],
+            },
+            listener: { position: { x: 0, y: 1.2119677824253629e-8 }, heading: 0 },
+            extra: { x: 0, y: 0 },
+            walls: 0,
+            options: { rayCount: 1, maxDistance: 0.1, fan: { heading: 1.630335921572104, spread: 5e-324 } },
+            motion: { rotation: 0, translation: { x: 9.588073174409622e-94, y: 0 } },
+          },
+        ],
+        [
+          {
+            // Regression (seed 691336591): the listener sits on w0 within rounding. Before the
+            // motion ray 0 first hits w1 at 7.7e-6 m; after it the first hit is w0 at ~0 m.
+            scene: {
+              version: 1,
+              bounds: { width: 7.700881634949822, height: 1.0000000000000009 },
+              walls: [
+                { id: 'w0', a: { x: 9.4e-323, y: 1.9691497930020515e-293 }, b: { x: 1.9412649612801788e-286, y: 0.9999999999999992 } },
+                { id: 'w1', a: { x: 5.00367711906628e-289, y: 2.768720933118578e-40 }, b: { x: 7.7008816349498135, y: 1.0000000000000009 } },
+              ],
+              emitters: [],
+            },
+            listener: { position: { x: 1.9412649612801825e-292, y: 0.000001000000000000001 }, heading: 0 },
+            extra: { x: 0, y: 0 },
+            walls: 0,
+            options: { rayCount: 1, maxDistance: 0.1, fan: { heading: 0, spread: 5e-324 } },
+            motion: { rotation: 0, translation: { x: 3.0125428799127332e-291, y: 0 } },
+          },
+        ],
+      ],
+    },
   );
 });
