@@ -447,6 +447,15 @@ toAudioPosition(p: Vec2): { x: number; y: number; z: number }   // (p.x, 0, p.y)
 listenerOrientation(heading: number): { forward: Vec3; up: Vec3 } // ((cos h, 0, sin h), (0, 1, 0))
 ```
 
+### Input validation
+
+Every engine method validates its arguments before it writes an `AudioParam`, calls the legacy listener API, creates a node, or asks the pool for a slot, so a bad call never changes audio state and never steals or claims a voice. A failure throws `RangeError` naming the argument and its unit.
+
+- `setListener`: `listener.position` has finite `x` and `y`; `listener.heading` is finite.
+- `playOneShot`, `startLoop`, `updateLoop`: `position` has finite `x` and `y`, and the cue passes one shared rule: `gain` is finite and in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and `> 0`, and `delaySeconds` is finite and `>= 0`. `startLoop` and `updateLoop` check `delaySeconds` too, even though loops ignore it, so one cue rule applies everywhere.
+
+Why: `SpatialCue` is a public type, so an app can build a cue by hand instead of calling `spatialize`. The level analysis under "Graph" assumes every voice gain is at most 1; an unbounded gain would void the limiter headroom (hearing safety). Non-finite values would otherwise surface as an unnamed `TypeError` from Web Audio, possibly after a partial write. Per the error table, these are programmer errors. Calls after `dispose` stay no-ops and are not validated.
+
 ### Dispose
 
 `dispose` stops every source, disconnects every node it created, and closes the context only if the engine created it. Calls after dispose are no-ops.
@@ -597,7 +606,7 @@ _Requirements: R7.7, R5.4_
 
 ### Property 14: audio boundary keeps sides
 
-For every heading `h` and point `p` with relative bearing not `0` or `PI`, the dot product of the audio-space vector `toAudioPosition(p) - toAudioPosition(L)` with the audio right vector `forward x up` has the same sign as the pan. This guards against a left/right inversion at the Web Audio boundary.
+For every heading `h` and point `p` with relative bearing not `0` or `PI`, the dot product of the audio-space vector `toAudioPosition(p) - toAudioPosition(L)` with the audio right vector `forward x up` has the same sign as the pan. This guards against a left/right inversion at the Web Audio boundary. Points closer than `1e-150` m to the listener are excluded, because a subnormal offset can underflow the dot product to `0` while `pan` stays nonzero; this is a floating-point limit, not a side inversion.
 
 _Requirements: R8.4, R7.5_
 
@@ -611,6 +620,7 @@ _Requirements: R8.4, R7.5_
 | spatial | `createTuning` rejects each out-of-range field; behind the listener lowers the cutoff |
 | voice pool | 17th sound steals the oldest one-shot; all loops refuses; a released slot is reused |
 | audio space | Heading north: an emitter to the east has positive audio `x` relative to the listener |
+| audio engine | Invalid options (`masterGain` outside `[0, 1]` or `NaN`, `maxVoices` not an integer >= 1) throw `RangeError`; a cue from `spatialize` passes the cue check, and each invalid cue field throws `RangeError` naming the field |
 | sonar schedule | Reveal time equals distance / speed; opacity stays in `[0, 1]`; the pulse end time |
 | view | Ahead maps up; positive bearing maps right; the edge cue for bearing `PI / 2` is on the right border |
 
@@ -653,6 +663,6 @@ Browser behavior is checked by hand, per `testing.md`, in the latest Chrome, Edg
 | R5 | Properties 4, 5, 6, 7, 8, 13; probe example tests |
 | R6 | Property 9; occlusion example tests |
 | R7 | Properties 8, 10, 11, 12, 13; spatial example tests |
-| R8 | Property 14; voice pool and audio space example tests; audio checklist |
+| R8 | Property 14; voice pool, audio space, and audio engine example tests; audio checklist |
 | R9 | Sonar schedule and view example tests; canvas checklist |
 | R10 | Review: exports, TSDoc, README "hello echo" example |
