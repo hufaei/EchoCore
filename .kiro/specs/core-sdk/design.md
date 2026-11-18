@@ -466,9 +466,9 @@ Why: `SpatialCue` is a public type, so an app can build a cue by hand instead of
 
 For a pulse started at time `t0` (seconds, from `performance.now() / 1000`):
 
-- ring radius at time `t`: `pulseSpeed * (t - t0)` meters.
+- ring radius at time `t`: `pulseSpeed * (t - t0)` meters, clamped at `0` for `t < t0`.
 - reveal time of a hit at distance `d`: `t0 + d / pulseSpeed`.
-- opacity at time `t`: `0` before reveal, `1` for `holdSeconds` after reveal, then a linear fade to `0` over `fadeSeconds`. Always in `[0, 1]`.
+- opacity at time `t`: `0` before reveal, `1` for `holdSeconds` after reveal, then a linear fade to `0` over `fadeSeconds`. Always in `[0, 1]`. With `fadeSeconds = 0`, opacity drops to `0` right after the hold.
 - pulse end: `t0 + maxHitDistance / pulseSpeed + holdSeconds + fadeSeconds`, where `maxHitDistance` is the largest first-hit distance (or the ring's maximum visible radius when no ray hit). Finished pulses are removed in the next frame, so memory stays bounded.
 
 Only first hits are drawn. Bounced segments are for audio echoes, not visuals.
@@ -628,6 +628,8 @@ _Requirements: R8.4, R7.5_
 
 Browser behavior is checked by hand, per `testing.md`, in the latest Chrome, Edge, and Firefox.
 
+The Audio checklist can be run on the manual check page in `packages/core/demo/`, which the owner starts with `pnpm --filter @echocore/core demo`. The page is dev-only and never published. It imports the core only through `src/index.ts`, synthesizes its sounds, and starts audio only from a user gesture. Both checklists are run during the EchoCrypt integration, where the Canvas checklist uses the app's renderer.
+
 ### Audio
 
 - [ ] No audio and no `AudioContext` warning before the first click or key press.
@@ -650,6 +652,7 @@ Browser behavior is checked by hand, per `testing.md`, in the latest Chrome, Edg
 
 - Pure modules: one property test per property above (`*.property.test.ts`) and the example tests (`*.test.ts`) in `packages/core/test/`.
 - Adapters: no large browser mocks. Their pure helpers (`voice-pool.ts`, `audio-space.ts`, `sonar-schedule.ts`, `view.ts`) are tested; the adapters themselves are covered by the manual checklists.
+- The manual check page in `packages/core/demo/` has no automated tests. It exists so the manual checklists can be run.
 - A failing property records its seed and counterexample in the task report, and the counterexample becomes a fixed example test after the fix.
 
 ## Traceability

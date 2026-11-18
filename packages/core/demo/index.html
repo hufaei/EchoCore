@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@echocore/core manual check page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
+      button { font: inherit; margin: 0.25rem 0.5rem 0.25rem 0; padding: 0.4rem 0.8rem; }
+      button:focus-visible { outline: 3px solid #4cf; outline-offset: 2px; }
+      .notice { border: 2px solid #fc4; padding: 0.5rem 1rem; }
+      #status { border-left: 4px solid #4cf; padding-left: 0.75rem; min-height: 1.5em; }
+      li { margin-bottom: 0.75rem; }
+    </style>
+  </head>
+  <body>
+    <h1>@echocore/core manual check page</h1>
+    <p class="notice">
+      <strong>Headphones recommended.</strong> Set your volume low before pressing any button.
+      No audio starts until you press a button; the first press creates the audio engine.
+    </p>
+
+    <section aria-labelledby="audio-heading">
+      <h2 id="audio-heading">Audio</h2>
+      <p>Listener at the center. <span id="heading-readout">Facing: north</span>. Context: <span id="context-readout">not created</span>.</p>
+      <p id="status" role="status" aria-live="polite">Nothing has played yet.</p>
+      <ol>
+        <li>
+          Before any press: no sound and no autoplay warning in the browser console.
+        </li>
+        <li>
+          East emitter, 3 m east of the listener. Facing north it is on the right; after turning it is on the left.<br />
+          <button id="ping-east" type="button">Ping east emitter</button>
+          <button id="turn" type="button">Turn 180 degrees</button>
+        </li>
+        <li>
+          Emitter 3 m north of the listener, with one wall in between versus a clear path. Through the wall it sounds quieter and duller.<br />
+          <button id="ping-wall" type="button">Ping through one wall</button>
+          <button id="ping-clear" type="button">Ping clear path</button>
+        </li>
+        <li>
+          Twenty one-shots at once, in a circle around the listener. They play without glitches.<br />
+          The engine offers no public way to tap its output, so check the level (peaks below -1 dBFS,
+          steady level near -8 dBFS or lower) with a browser or OS level meter, for example a loopback recording of the system output.<br />
+          <button id="burst" type="button">Fire 20 one-shots</button>
+        </li>
+        <li>
+          Sixteen loops, then one one-shot: the status line reports the one-shot as refused and the loops keep playing.<br />
+          <button id="loops" type="button">Start 16 loops</button>
+          <button id="loop-shot" type="button">Try one one-shot</button>
+          <button id="stop-loops" type="button">Stop 16 loops</button>
+        </li>
+        <li>
+          Dispose silences everything; the engine created the context, so the browser's media indicator turns off.<br />
+          <button id="dispose" type="button">Dispose engine</button>
+        </li>
+      </ol>
+    </section>
+
+    <!-- The Canvas checklist section (task 6.6) goes here. -->
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
