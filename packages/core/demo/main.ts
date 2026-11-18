@@ -39,6 +39,15 @@ const byId = (id: string): HTMLElement => {
 const statusLine = byId('status');
 const headingReadout = byId('heading-readout');
 const contextReadout = byId('context-readout');
+const volume = byId('volume') as HTMLInputElement;
+const volumeReadout = byId('volume-readout');
+const masterGain = (): number => Number(volume.value);
+
+// Only an existing engine is changed: creating one here could fall outside a user gesture.
+volume.addEventListener('input', () => {
+  volumeReadout.textContent = masterGain().toFixed(2);
+  rig?.engine.setMasterGain(masterGain());
+});
 
 // World y grows south, so north is -PI / 2.
 const listener = (): Listener => ({ position: CENTER, heading: facingNorth ? -Math.PI / 2 : Math.PI / 2 });
@@ -60,7 +69,7 @@ function noiseBurst(context: BaseAudioContext, lengthSeconds: number, decaySecon
 function ensureRig(): Rig {
   if (!rig) {
     // No `context` option: the engine creates the context and closes it on dispose.
-    const engine = createAudioEngine();
+    const engine = createAudioEngine({ masterGain: masterGain() });
     const { context } = engine;
     context.onstatechange = () => {
       contextReadout.textContent = context.state;

@@ -85,6 +85,14 @@ export interface AudioEngine {
   /** Stops loop `id`. A no-op when `id` is not playing. */
   stopLoop(id: string): void;
   /**
+   * Ramps the master gain to `gain`, a linear gain in `[0, 1]`, over about 0.05 s (time constant),
+   * so a volume change does not click. This is the app's volume control. It scales the input to the
+   * limiter, so it can only lower the output below the level bound of the engine.
+   *
+   * @throws RangeError when `gain` is not a number in `[0, 1]`; the gain is not changed then.
+   */
+  setMasterGain(gain: number): void;
+  /**
    * Stops every source, disconnects every node the engine created, and closes the context
    * only if the engine created it. Resolves without rejecting when that context is already
    * closed. Later calls resolve without doing anything.
@@ -94,7 +102,7 @@ export interface AudioEngine {
 
 /** Fixed -6 dB trim after the limiter; it cancels the limiter's automatic makeup gain (see the core-sdk design). */
 const OUTPUT_TRIM = 0.5;
-/** Time constant for loop gain and cutoff ramps, in seconds; short enough to track, long enough not to click. */
+/** Time constant for loop gain, cutoff, and master gain ramps, in seconds; short enough to track, long enough not to click. */
 const RAMP_SECONDS = 0.05;
 
 /**
@@ -121,6 +129,19 @@ export function assertCue(cue: SpatialCue): void {
   }
   if (!(isFiniteFloat32(delaySeconds) && delaySeconds >= 0)) {
     throw new RangeError(`cue.delaySeconds must be a time >= 0 in seconds, finite as a float32, got ${delaySeconds}`);
+  }
+}
+
+/**
+ * Checks a master gain for `options.masterGain` and `setMasterGain`. Internal; not exported from `index.ts`.
+ *
+ * @param label - Names the argument in the message.
+ * @throws RangeError when `gain` is not a number and a linear gain in `[0, 1]`.
+ */
+export function assertMasterGain(gain: unknown, label: string): asserts gain is number {
+  // The type check stops a string such as "0.5" from passing the comparison through coercion.
+  if (!(typeof gain === 'number' && gain >= 0 && gain <= 1)) {
+    throw new RangeError(`${label} must be a number and a linear gain in [0, 1], got ${String(gain)}`);
   }
 }
 
@@ -172,9 +193,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   if (!Number.isInteger(maxVoices) || maxVoices < 1) {
     throw new RangeError(`createAudioEngine expects options.maxVoices to be an integer >= 1, got ${maxVoices}`);
   }
-  if (typeof masterGain !== 'number' || !(masterGain >= 0 && masterGain <= 1)) {
-    throw new RangeError(`createAudioEngine expects options.masterGain to be a number in [0, 1], got ${masterGain}`);
-  }
+  assertMasterGain(masterGain, 'createAudioEngine options.masterGain');
   const pool = createVoicePool(maxVoices);
   const ownsContext = options.context === undefined;
   const context = options.context ?? new AudioContext();
@@ -336,6 +355,12 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     stopLoop(id) {
       const slot = pool.findLoop(id);
       if (!disposed && slot !== undefined) free(slot);
+    },
+
+    setMasterGain(gain) {
+      if (disposed) return;
+      assertMasterGain(gain, 'setMasterGain gain');
+      master.gain.setTargetAtTime(gain, context.currentTime, RAMP_SECONDS);
     },
 
     async dispose() {

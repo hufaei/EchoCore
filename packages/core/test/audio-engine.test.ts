@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { assertCue } from '../src/audio-engine.js';
+import { assertCue, assertMasterGain } from '../src/audio-engine.js';
 import { DEFAULT_TUNING, createAudioEngine, spatialize } from '../src/index.js';
 import type { AudioEngineOptions, SpatialCue } from '../src/index.js';
 
@@ -13,6 +13,19 @@ describe('createAudioEngine', () => {
     { maxVoices: 1.5 },
   ])('rejects %o with a RangeError', (options) => {
     expect(() => createAudioEngine(options)).toThrow(RangeError);
+  });
+});
+
+// R8.10: the master gain feeds the limiter, so a value above 1 would void its headroom analysis.
+// The same check guards `options.masterGain` and `setMasterGain`.
+describe('assertMasterGain', () => {
+  test.each([0, 0.5, 1])('accepts %s', (gain) => {
+    expect(() => assertMasterGain(gain, 'gain')).not.toThrow();
+  });
+
+  test.each<unknown>([-0.0001, 1.0001, Number.NaN, Number.POSITIVE_INFINITY, '0.5', undefined])('rejects %s with a RangeError naming the argument', (gain) => {
+    expect(() => assertMasterGain(gain, 'setMasterGain gain')).toThrow(/setMasterGain gain/);
+    expect(() => assertMasterGain(gain, 'setMasterGain gain')).toThrow(RangeError);
   });
 });
 
