@@ -16,13 +16,13 @@ The owner already has the `jltnoorg` npm scope with two-factor authentication en
    - Repository: `EchoCore`
    - Workflow filename: `publish.yml`
    - Environment name: `npm`
-   - Allowed actions: allow `npm publish`.
+   - Allowed actions: allow `npm publish` (the workflow publishes directly, not through staged publishing). Configurations created after September 3, 2026 allow only `npm stage publish` by default, so tick this.
 4. **Complete the first CI publish within 2 days.** A new trusted-publisher configuration expires if it has no successful publish within 2 days. Do one release with the steps below (a patch version is fine).
 5. **Lock down tokens.** In the package's Settings, Publishing access, choose "Require two-factor authentication and disallow tokens". Trusted publishing keeps working, because it does not use tokens.
 
 ## Each release
 
-1. Bump `version` in `packages/core/package.json` following semantic versioning. A breaking change to the public API or the `.echocore.json` format also updates the `core-sdk` spec (R10.4) and is noted for `echocore-map-scout`.
+1. Bump `version` in `packages/core/package.json` following semantic versioning. Use release versions only (no `-beta.1` suffix): the workflow publishes under the `latest` dist-tag. A breaking change to the public API or the `.echocore.json` format also updates the `core-sdk` spec (R10.4) and is noted for `echocore-map-scout`.
 2. Merge the change to `main` through a pull request, so CI runs.
 3. Tag the merge commit and push the tag:
 

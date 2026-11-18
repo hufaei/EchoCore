@@ -28,7 +28,9 @@ interface Contact {
  * (`wallsBetween(scene, from, result) === 0`). A mover that starts at least `radius` from every
  * wall stays that far, within `1e-6` m. A mover that starts closer to a wall can move along or
  * away from it, but not toward it. When no wall comes within `radius` of the straight path, the
- * result equals `to` exactly. Points may lie outside the scene bounds.
+ * result equals `to` exactly. If a slide would bend around a wall's end so that the straight path
+ * crosses it, the result is an earlier contact point instead, so a long move may need several
+ * calls (small per-frame steps are not affected). Points may lie outside the scene bounds.
  *
  * @param scene - The walls to move among.
  * @param from - Start position of the circle's center, in meters.
@@ -159,7 +161,9 @@ function endDisc(e: Vec2, px: number, py: number, dx: number, dy: number, r: num
   const qk = ox * ox + oy * oy - r * r;
   const disc = qb * qb - 4 * qa * qk;
   if (disc < 0) return;
-  const t = Math.max(0, (-qb - Math.sqrt(disc)) / (2 * qa));
+  // The stable form of the smaller root: `qa` underflows to 0 for moves below about 1e-160 m,
+  // while `-qb > 0` here and `qk >= 0` (the center is at least `r` from `e`).
+  const t = Math.max(0, (2 * qk) / (-qb + Math.sqrt(disc)));
   if (t > 1 || t >= out.t) return;
   const nx = ox + t * dx;
   const ny = oy + t * dy;

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { wallsBetween } from '../src/index.js';
+import { slideMove, wallsBetween } from '../src/index.js';
 import type { Scene, Vec2 } from '../src/index.js';
-import { slideMove } from '../src/movement.js';
 import { distanceToSegment } from './helpers.js';
 
 type WallSpec = readonly [ax: number, ay: number, bx: number, by: number];
@@ -145,6 +144,13 @@ describe('slideMove', () => {
   ])('never ends across a wall line it starts on: $name', ({ wall, from, to, radius }) => {
     const scene = sceneOf(wall);
     expect(wallsBetween(scene, from, slideMove(scene, from, to, radius))).toBe(0);
+  });
+
+  // Review counterexample: for a move of 1e-165 m the quadratic's leading term underflows to 0.
+  test('a tiny free move far from every wall returns to exactly', () => {
+    const scene = sceneOf([1000, 0.6, 1005, 3.6]);
+    const to = p(1e-165, 0);
+    expect(slideMove(scene, p(0, 0), to, 0.5)).toEqual(to);
   });
 
   // Validation must not be skipped by an early exit (no walls, or a zero move).

@@ -8,10 +8,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request makes the older run pointless.
+# A newer push to the same pull request makes the older run pointless. Runs on main are never
+# cancelled, so every commit on main keeps a check result.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

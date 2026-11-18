@@ -8,7 +8,7 @@ Inputs to this spec:
 
 - Scope and API sketch: [product brief, section 4](../../../docs/product-brief.md#4-the-skeleton-echocorecore).
 - Correctness properties: [concept review, F5](../../../docs/concept-review.md#f5-the-invariants-need-sharper-wording-to-be-worth-testing) and `.kiro/steering/core-sdk.md`.
-- Decisions: [ADR-0001](../../../docs/adr/0001-stylized-acoustics-on-true-geometry.md) (true geometry, stylized sound) [ADR-0003](../../../docs/adr/0003-publish-core-to-npm.md) (publishable package), and [ADR-0005](../../../docs/adr/0005-publish-under-jltnoorg-scope.md) (package name `@jltnoorg/echocore`).
+- Decisions: [ADR-0001](../../../docs/adr/0001-stylized-acoustics-on-true-geometry.md) (true geometry, stylized sound), [ADR-0003](../../../docs/adr/0003-publish-core-to-npm.md) (publishable package), and [ADR-0005](../../../docs/adr/0005-publish-under-jltnoorg-scope.md) (package name `@jltnoorg/echocore`).
 
 Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package.
 

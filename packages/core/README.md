@@ -136,7 +136,7 @@ const blocked = next.x !== wanted.x || next.y !== wanted.y;
 player = { ...player, position: next };
 ```
 
-Use the same call for every mover (a player, an AI listener, a virtual visitor). It costs one pass over the walls per contact, at most four contacts per move, plus one `wallsBetween` check.
+Use the same call for every mover (a player, an AI listener, a virtual visitor). It costs one pass over the walls per contact, at most four contacts per move, plus one `wallsBetween` check (up to five in the rare fallback below). If a slide would bend around a wall's end so that the straight path crosses that wall, the result is an earlier contact point, so a single long move may stop short; per-frame steps are not affected.
 
 ## Sonar renderer
 

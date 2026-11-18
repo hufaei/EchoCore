@@ -4,7 +4,7 @@ Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acous
 
 Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
 
-> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is published as `@jltnoorg/echocore` by a tag-triggered workflow ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. The browser manual checklists for the audio engine and the sonar renderer are still pending; they run during the EchoCrypt integration. The apps do not exist yet, so their `dev` commands below are targets.
+> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. The browser manual checklists for the audio engine and the sonar renderer are still pending; they run during the EchoCrypt integration. The apps do not exist yet, so their `dev` commands below are targets.
 
 ## What is in this repository
 
