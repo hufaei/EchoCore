@@ -161,6 +161,9 @@ interface Voice {
  * Graph per voice: source -> low-pass filter -> gain -> HRTF panner -> master gain ->
  * limiter -> fixed 0.5 output trim -> destination.
  *
+ * Use one engine per `AudioContext`, because the level bound holds per engine, and it assumes
+ * `AudioBuffer` samples in `[-1, 1]`.
+ *
  * @throws RangeError when `options.maxVoices` is not an integer >= 1, or `options.masterGain`
  *   is not a number in `[0, 1]`. Options are checked before any context is created.
  */

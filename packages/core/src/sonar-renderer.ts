@@ -29,9 +29,9 @@ export interface SonarRendererOptions {
    * Ring growth speed, in meters per second, finite and `> 0`.
    * Default `1 / DEFAULT_TUNING.delayPerMeter` (about 33.3), so a hit at distance `d` is revealed
    * after `d * delayPerMeter` seconds, in step with the echo delay `spatialize` gives it.
-   * With a custom tuning, pass `1 / tuning.delayPerMeter` to stay in step. Echo delay is capped at
-   * `maxDelaySeconds` and the reveal is not, so hits beyond `maxDelaySeconds / delayPerMeter`
-   * meters (40 m by default) are revealed after their echoes.
+   * With a custom tuning, pass `1 / tuning.delayPerMeter` (when `delayPerMeter > 0`) to stay in
+   * step. Echo delay is capped at `maxDelaySeconds` and the reveal is not, so hits beyond
+   * `maxDelaySeconds / delayPerMeter` meters (40 m by default) are revealed after their echoes.
    */
   readonly pulseSpeed?: number;
   /** Time a revealed hit stays at full opacity, in seconds, finite and `>= 0`. Default 0.3. */

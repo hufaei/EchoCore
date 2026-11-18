@@ -3,7 +3,7 @@ import { createSonarRenderer } from '../src/sonar-renderer.js';
 import type { SonarRendererOptions } from '../src/sonar-renderer.js';
 import type { ProbeResult, RayHit } from '../src/probe.js';
 
-// Node has no canvas; options are checked before the canvas is touched, so these run without mocks.
+// Node has no canvas; options are checked before the canvas is touched, so the options tests run without mocks.
 // Drawing and the frame loop are covered by the canvas manual checklist in the core-sdk design.
 // The default pulseSpeed (1 / DEFAULT_TUNING.delayPerMeter) is only observable through drawing,
 // so it is not tested here: that would need a recording Canvas 2D and animation-frame fake.
