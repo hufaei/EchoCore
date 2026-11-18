@@ -679,6 +679,7 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 - [ ] An emitter behind one wall sounds quieter and duller than with a clear path.
 - [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -7 dBFS or lower (the steady-state ceiling is about -7.1 dBFS, see "Graph").
 - [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing.
+- [ ] A cue or position outside the 32-bit float range (for example `lowpassHz: 1e39`) throws `RangeError`, and the sounds already playing keep playing.
 - [ ] `dispose` silences everything; the browser's media indicator turns off when the engine created the context.
 
 ### Canvas

@@ -43,6 +43,11 @@ export const freePointNear = (bounds: Bounds): fc.Arbitrary<Vec2> =>
 /** Already-normalized heading in `(-PI, PI]`, in radians. */
 export const headingArb: fc.Arbitrary<number> = finiteIn(-Math.PI, Math.PI).map(normalizeAngle);
 
+/** Heading in `(-PI, PI]` or a few whole turns (`2 * PI`) away from one, in radians, never `-0`. */
+export const anyHeadingArb: fc.Arbitrary<number> = fc
+  .tuple(headingArb, fc.integer({ min: -3, max: 3 }))
+  .map(([h, turns]) => withoutNegativeZero(h + turns * 2 * Math.PI));
+
 // Astral characters are two UTF-16 code units each; mixing them in checks that limits and
 // JSON round trips work on code units, not code points.
 const astralUnit = fc.constantFrom('\u{1F600}', '\u{1D11E}', '\u{20000}');
@@ -72,9 +77,12 @@ export const wallIn = (bounds: Bounds): fc.Arbitrary<Wall> =>
 export const emitterIn = (bounds: Bounds): fc.Arbitrary<Emitter> =>
   fc.record({ id: idArb, position: pointIn(bounds), tags: tagsArb }, { ...plain, requiredKeys: ['id', 'position'] });
 
-/** Listener inside `bounds` with a normalized heading. */
+/**
+ * Listener inside `bounds` whose heading may be a few whole turns from `(-PI, PI]`, per the
+ * design's generator rule for Properties 10 to 13.
+ */
 export const listenerIn = (bounds: Bounds): fc.Arbitrary<Listener> =>
-  fc.record({ position: pointIn(bounds), heading: headingArb }, plain);
+  fc.record({ position: pointIn(bounds), heading: anyHeadingArb }, plain);
 
 const metaString = stringWithin(0, SCENE_LIMITS.maxMetaLength);
 
@@ -92,7 +100,8 @@ export const sceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
       bounds: fc.constant(bounds),
       walls: fc.uniqueArray(wallIn(bounds), { maxLength: MAX_GENERATED_WALLS, selector: (w) => w.id }),
       emitters: fc.uniqueArray(emitterIn(bounds), { maxLength: MAX_GENERATED_EMITTERS, selector: (e) => e.id }),
-      start: listenerIn(bounds),
+      // Normalized, because `parseScene` normalizes `start.heading` and the round trip compares equal.
+      start: fc.record({ position: pointIn(bounds), heading: headingArb }, plain),
       meta: metaArb,
     },
     { ...plain, requiredKeys: ['version', 'bounds', 'walls', 'emitters'] },
@@ -119,7 +128,7 @@ const spreadArb = fc.double({ min: 0, max: TWO_PI, minExcluded: true, maxExclude
 /** Fan with a finite heading (normalized, or a few whole turns away) and a spread in `(0, 2 * PI)`. */
 export const fanArb: fc.Arbitrary<{ heading: number; spread: number }> = fc.record(
   {
-    heading: fc.tuple(headingArb, fc.integer({ min: -3, max: 3 })).map(([h, turns]) => withoutNegativeZero(h + turns * TWO_PI)),
+    heading: anyHeadingArb,
     spread: spreadArb,
   },
   plain,

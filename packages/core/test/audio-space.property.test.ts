@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { listenerOrientation, toAudioPosition } from '../src/audio-space.js';
 import type { Vec3 } from '../src/audio-space.js';
 import { spatialize } from '../src/index.js';
-import { boundsArb, freePointNear, headingArb, pointIn } from './arbitraries.js';
+import { anyHeadingArb, boundsArb, freePointNear, pointIn } from './arbitraries.js';
 
 // Written here rather than imported, so the check stays independent of the adapter's math.
 const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -13,13 +13,6 @@ const cross = (a: Vec3, b: Vec3): Vec3 => ({
   y: a.z * b.x - a.x * b.z,
   z: a.x * b.y - a.y * b.x,
 });
-
-const TWO_PI = 2 * Math.PI;
-
-// Headings in [-PI, PI] and a few whole turns away, per the shared generator rules.
-const anyHeadingArb = fc
-  .tuple(headingArb, fc.integer({ min: -3, max: 3 }))
-  .map(([h, turns]) => h + turns * TWO_PI + 0);
 
 const caseArb = boundsArb.chain((bounds) =>
   fc.record({

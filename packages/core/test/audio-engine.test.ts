@@ -24,25 +24,32 @@ describe('assertCue', () => {
     expect(() => assertCue(valid)).not.toThrow();
   });
 
-  // Pins the inclusive limits of R8.9.
+  // Pins the inclusive limits of R8.9, and the largest float32 as the top of the float32 range.
   test.each<[keyof SpatialCue, number]>([
     ['gain', 0],
     ['gain', 1],
     ['delaySeconds', 0],
+    ['lowpassHz', 3.4028234663852886e38],
   ])('accepts boundary value %s = %s', (field, value) => {
     expect(() => assertCue({ ...valid, [field]: value })).not.toThrow();
   });
 
-  test.each<[keyof SpatialCue, number]>([
+  // `1e39` is a finite double but `Infinity` as a float32, the type Web Audio params hold.
+  // The string gain would pass a numeric range comparison through coercion.
+  test.each<[keyof SpatialCue, unknown]>([
     ['gain', 1.5],
     ['gain', -0.1],
     ['gain', Number.NaN],
+    ['gain', '0.5'],
     ['lowpassHz', 0],
     ['lowpassHz', Number.POSITIVE_INFINITY],
+    ['lowpassHz', 1e39],
     ['pitchRatio', 0],
     ['pitchRatio', Number.NaN],
+    ['pitchRatio', 1e39],
     ['delaySeconds', -1],
     ['delaySeconds', Number.NaN],
+    ['delaySeconds', 1e39],
   ])('rejects %s = %s with a RangeError naming the field', (field, value) => {
     let thrown: unknown;
     try {

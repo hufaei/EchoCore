@@ -9,7 +9,7 @@
  * @packageDocumentation
  */
 import { normalizeAngle } from './angle.js';
-import { assertFinitePoint } from './geometry.js';
+import { assertFinitePoint, assertListener } from './geometry.js';
 import type { Listener, Vec2 } from './scene.js';
 
 /** Knobs for {@link spatialize}. Build one with {@link createTuning} so the ranges are checked. */
@@ -162,11 +162,8 @@ export function createTuning(overrides?: Partial<Tuning>): Tuning {
  * @throws RangeError when `point`, `listener.position`, or `listener.heading` is not finite.
  */
 export function relativeBearing(listener: Listener, point: Vec2): number {
-  if (!Number.isFinite(listener.heading)) {
-    throw new RangeError(`listener heading must be a finite number, got ${listener.heading}`);
-  }
+  assertListener(listener);
   assertFinitePoint(point, 'point');
-  assertFinitePoint(listener.position, 'listener position');
   const dx = point.x - listener.position.x;
   const dy = point.y - listener.position.y;
   // `atan2(-0, -0)` is `-PI`, so coincident points need an explicit answer.

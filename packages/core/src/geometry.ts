@@ -3,7 +3,7 @@
  *
  * Lengths are in meters. Tolerances follow the core-sdk design ("Ray/segment intersection").
  */
-import type { Vec2 } from './scene.js';
+import type { Listener, Vec2 } from './scene.js';
 
 /**
  * A ray is parallel to a wall when `|cross(D, E)| <= PARALLEL_TOLERANCE * |E|`, with the design's
@@ -106,5 +106,18 @@ export function orient(u: Vec2, v: Vec2, w: Vec2): number {
 export function assertFinitePoint(p: Vec2, label: string): void {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
     throw new RangeError(`${label} must have finite x and y in meters, got (${p.x}, ${p.y})`);
+  }
+}
+
+/**
+ * The shared listener check: finite position and heading. Callers that write Web Audio params
+ * add the float32 range check on top (see the core-sdk design, "Error handling").
+ *
+ * @throws RangeError when `listener.position` or `listener.heading` is not finite.
+ */
+export function assertListener(listener: Listener): void {
+  assertFinitePoint(listener.position, 'listener.position');
+  if (!Number.isFinite(listener.heading)) {
+    throw new RangeError(`listener.heading must be a finite angle in radians, got ${listener.heading}`);
   }
 }
