@@ -14,3 +14,5 @@ export { DEFAULT_TUNING, createTuning, relativeBearing, spatialize } from './spa
 export type { SpatialCue, Tuning } from './spatial.js';
 export { createAudioEngine } from './audio-engine.js';
 export type { AudioEngine, AudioEngineOptions } from './audio-engine.js';
+export { createSonarRenderer } from './sonar-renderer.js';
+export type { DirectionCue, SonarRenderer, SonarRendererOptions } from './sonar-renderer.js';
