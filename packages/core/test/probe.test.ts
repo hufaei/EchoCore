@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { probe } from '../src/index.js';
 import type { ProbeOptions, ProbeRay, RayHit, RaySegment, Scene, Vec2, Wall } from '../src/index.js';
+import { distanceToSegment } from './helpers.js';
 
 const TWO_PI = 2 * Math.PI;
 
@@ -101,23 +102,60 @@ test.each([
   expect(hit.distance).toBeCloseTo(18 - x, 9);
 });
 
-test('a ray starting on a wall hits that wall at distance 0 and still terminates', () => {
-  const options: ProbeOptions = { rayCount: 1, maxDistance: 10, maxBounces: 3, fan: { heading: 0.3, spread: 1 } };
-  const ray = onlyRay(sceneOf([wall('w1', 5, 0, 5, 10)]), { x: 5, y: 4 }, options);
+test('rays from an origin on a wall ignore that wall and see the walls beyond it', () => {
+  const scene = sceneOf([wall('left', 1, 0, 1, 10), wall('mid', 5, 0, 5, 10), wall('right', 9, 0, 9, 10)]);
+  const { rays } = probe(scene, { x: 5, y: 4 }, { rayCount: 8, maxDistance: 20, maxBounces: 0 });
 
-  const hit = hitOf(ray);
-  expect(hit.wallId).toBe('w1');
-  expect(hit.distance).toBe(0);
-  expect(hit.point.x).toBeCloseTo(5, 9);
-  expect(hit.point.y).toBeCloseTo(4, 9);
-  // The ray heads east, so the normal facing it points west.
-  expect(hit.normal.x).toBeCloseTo(-1, 9);
-  expect(hit.normal.y).toBeCloseTo(0, 9);
+  expect(rays.map((r) => r.hit?.wallId ?? null)).not.toContain('mid');
+  // Ray 0 points east (+x), ray 4 west.
+  const east = hitOf(rays[0] as ProbeRay);
+  const west = hitOf(rays[4] as ProbeRay);
+  expect(east.wallId).toBe('right');
+  expect(east.distance).toBeCloseTo(4, 9);
+  expect(west.wallId).toBe('left');
+  expect(west.distance).toBeCloseTo(4, 9);
+});
 
-  // The reflected segment skips w1, meets nothing else, and runs out the full distance.
+test('a wall through the origin is still hit after a reflection', () => {
+  // East to `right` at (9, 4) after 4 m, straight back west, and `mid` (through the origin) is
+  // the next wall, 4 m further: total path 8 m, before `left` at 12 m.
+  const scene = sceneOf([wall('left', 1, 0, 1, 10), wall('mid', 5, 0, 5, 10), wall('right', 9, 0, 9, 10)]);
+  const ray = onlyRay(scene, { x: 5, y: 4 }, { rayCount: 1, maxDistance: 20, maxBounces: 1 });
+
   expect(ray.segments).toHaveLength(2);
-  expect(ray.segments[1]?.hit).toBeNull();
-  expect(ray.segments[1]?.length).toBeCloseTo(10, 9);
+  const [first, second] = ray.segments as [RaySegment, RaySegment];
+  expect(first.hit?.wallId).toBe('right');
+  expect(first.hit?.point.x).toBeCloseTo(9, 9);
+  expect(first.hit?.point.y).toBeCloseTo(4, 9);
+  expect(first.hit?.distance).toBeCloseTo(4, 9);
+  expect(second.hit?.wallId).toBe('mid');
+  expect(second.hit?.point.x).toBeCloseTo(5, 9);
+  expect(second.hit?.point.y).toBeCloseTo(4, 9);
+  expect(second.hit?.distance).toBeCloseTo(8, 9);
+});
+
+describe('review counterexamples on a long wall', () => {
+  // The wall is 1000 * sqrt(2), about 1414 m: the bounds diagonal, the longest a valid scene allows.
+  const long = wall('long', 0, 0, 1000, 1000);
+  const scene: Scene = { version: 1, bounds: { width: 1000, height: 1000 }, walls: [long], emitters: [] };
+
+  test('a ray aimed at u = 1 + 9e-10 misses or hits within 1e-6 m of the segment', () => {
+    // 9e-10 of the wall length is about 1.27e-6 m past the end at (1000, 1000).
+    const target = { x: 1000 * (1 + 9e-10), y: 1000 * (1 + 9e-10) };
+    const origin = { x: 1000, y: 0 };
+    const heading = Math.atan2(target.y - origin.y, target.x - origin.x);
+    const ray = onlyRay(scene, origin, { rayCount: 1, maxDistance: 2000, fan: { heading, spread: 1 } });
+    if (ray.hit !== null) expect(distanceToSegment(ray.hit.point, long.a, long.b)).toBeLessThanOrEqual(1e-6);
+  });
+
+  test('a ray 2.5e-9 rad off the wall direction, crossing it after 1463 m, is treated as parallel', () => {
+    // In exact arithmetic the ray crosses the wall at its midpoint (500, 500) after t = 1463 m.
+    const heading = Math.PI / 4 + 2.5e-9;
+    const t = 1463;
+    const origin = { x: 500 - t * Math.cos(heading), y: 500 - t * Math.sin(heading) };
+    const ray = onlyRay(scene, origin, { rayCount: 1, maxDistance: 2000, fan: { heading, spread: 1 } });
+    expect(ray.hit).toBeNull();
+  });
 });
 
 test('a hit exactly at the end of the path reports a distance within maxDistance', () => {

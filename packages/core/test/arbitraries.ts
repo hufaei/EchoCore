@@ -6,7 +6,10 @@ import type { Emitter, Listener, ProbeOptions, Scene, SceneMeta, Tuning, Vec2, W
 
 export type Bounds = Scene['bounds'];
 
-/** Shortest wall the generators produce, in meters (well above `SCENE_LIMITS.minWallLength`). */
+/**
+ * Shortest wall the general generators produce, in meters (well above `SCENE_LIMITS.minWallLength`).
+ * Only the probe edge-case generator goes below it, with short walls in `[0.001, 0.01]` m.
+ */
 export const MIN_GENERATED_WALL_LENGTH = 0.01;
 export const MAX_GENERATED_WALLS = 20;
 export const MAX_GENERATED_EMITTERS = 10;
@@ -201,12 +204,57 @@ const quadrilateralIn = (bounds: Bounds): fc.Arbitrary<Segment[]> =>
     .map((corners) => closedLoop(corners))
     .filter((walls) => walls.every(longEnough));
 
-/** Edge-case scene: parallel walls or a closed box, plus up to 3 random walls, in shuffled order. */
-const edgeSceneArb: fc.Arbitrary<Scene> = boundsArb.chain((bounds) =>
+// `finiteIn` picks doubles evenly by representation, so on `[0, max]` it mostly gives tiny values.
+// The edge cases below need values spread evenly across a range instead.
+const unitInterval: fc.Arbitrary<number> = fc.integer({ min: 0, max: 2 ** 30 }).map((n) => n / 2 ** 30);
+
+// Short walls at coordinates near 1000 m and long walls up to the diagonal need large bounds.
+const largeBoundsArb: fc.Arbitrary<Bounds> = fc.record(
+  { width: finiteIn(900, SCENE_LIMITS.maxBoundsSize), height: finiteIn(900, SCENE_LIMITS.maxBoundsSize) },
+  plain,
+);
+
+const insideBounds = (p: Vec2, bounds: Bounds): boolean => p.x >= 0 && p.x <= bounds.width && p.y >= 0 && p.y <= bounds.height;
+
+// Short wall, [0.001, 0.01] m long, starting within 1 m of the far corner of the bounds, so that
+// its coordinates are as large as the bounds allow (near 1000 m in large bounds).
+const shortSegmentIn = (bounds: Bounds): fc.Arbitrary<Segment> =>
   fc
     .tuple(
-      fc.oneof(horizontalPairIn(bounds), verticalPairIn(bounds), parallelPairIn(bounds), rectangleIn(bounds), quadrilateralIn(bounds)),
-      fc.array(segmentIn(bounds), { maxLength: 3 }),
+      finiteIn(Math.max(0, bounds.width - 1), bounds.width),
+      finiteIn(Math.max(0, bounds.height - 1), bounds.height),
+      unitInterval.map((f) => (2 * f - 1) * Math.PI),
+      finiteIn(SCENE_LIMITS.minWallLength, MIN_GENERATED_WALL_LENGTH),
+    )
+    .map(([x, y, angle, length]): Segment => [at(x, y), at(x + length * Math.cos(angle), y + length * Math.sin(angle))])
+    .filter(([a, b]) => insideBounds(b, bounds) && Math.hypot(b.x - a.x, b.y - a.y) >= SCENE_LIMITS.minWallLength);
+
+// Long wall from near one corner of the bounds to near the opposite corner, along either
+// diagonal: up to about 1414 m in 1000 m bounds.
+const longSegmentIn = (bounds: Bounds): fc.Arbitrary<Segment> =>
+  fc
+    .tuple(finiteIn(0, 0.05), finiteIn(0, 0.05), finiteIn(0.95, 1), finiteIn(0.95, 1), fc.boolean())
+    .map(([x1, y1, x2, y2, anti]): Segment => {
+      const [ya, yb] = anti ? [1 - y1, 1 - y2] : [y1, y2];
+      return [at(x1 * bounds.width, ya * bounds.height), at(x2 * bounds.width, yb * bounds.height)];
+    });
+
+/**
+ * Edge-case scene: parallel walls, a closed box, or a long wall, plus up to 3 random or short
+ * walls, in shuffled order.
+ */
+const edgeSceneArb: fc.Arbitrary<Scene> = fc.oneof(boundsArb, largeBoundsArb).chain((bounds) =>
+  fc
+    .tuple(
+      fc.oneof(
+        horizontalPairIn(bounds),
+        verticalPairIn(bounds),
+        parallelPairIn(bounds),
+        rectangleIn(bounds),
+        quadrilateralIn(bounds),
+        longSegmentIn(bounds).map((s) => [s]),
+      ),
+      fc.array(fc.oneof(segmentIn(bounds), shortSegmentIn(bounds)), { maxLength: 3 }),
     )
     .chain(([edge, extra]) => {
       const all = [...edge, ...extra];
@@ -235,16 +283,16 @@ export const pointOnWallArb = (walls: readonly Wall[]): fc.Arbitrary<Vec2> =>
       ),
     );
 
-// One ray aimed exactly at `targets` (wall endpoints, which include shared corners).
-const aimedOptionsArb = (origin: Vec2, targets: readonly Vec2[]): fc.Arbitrary<ProbeOptions> =>
+// One ray from `origin` aimed exactly at `target`.
+const aimedOptionsArb = (origin: Vec2, target: fc.Arbitrary<Vec2>, maxDistance = maxDistanceArb): fc.Arbitrary<ProbeOptions> =>
   fc.record(
     {
       rayCount: fc.constant(1),
-      maxDistance: maxDistanceArb,
+      maxDistance,
       maxBounces: maxBouncesArb,
       fan: fc.record(
         {
-          heading: fc.constantFrom(...targets).map((t) => withoutNegativeZero(Math.atan2(t.y - origin.y, t.x - origin.x))),
+          heading: target.map((t) => withoutNegativeZero(Math.atan2(t.y - origin.y, t.x - origin.x))),
           spread: spreadArb,
         },
         plain,
@@ -253,24 +301,85 @@ const aimedOptionsArb = (origin: Vec2, targets: readonly Vec2[]): fc.Arbitrary<P
     { ...plain, requiredKeys: ['rayCount', 'maxDistance', 'fan'] },
   );
 
-/**
- * Constructed probe edge cases from core-sdk Property 7: parallel (and collinear) walls, closed
- * boxes, origins on a wall (exact endpoints and interpolated points), and single rays aimed
- * exactly at wall endpoints and shared corners. Scenes are valid: walls inside bounds, at least
- * `MIN_GENERATED_WALL_LENGTH` long, unique ids, no `-0`. Interpolated origins may lie a rounding
- * error off the wall or outside the bounds; `probe` accepts any finite origin.
- */
-export const probeEdgeCaseArb: fc.Arbitrary<ProbeCase> = edgeSceneArb.chain((scene) => {
-  const endpoints = scene.walls.flatMap((w) => [w.a, w.b]);
+// Random origins, origins on a wall, and rays aimed exactly at wall endpoints and shared corners.
+const onWallAndCornerCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> => {
+  const endpoints = fc.constantFrom(...scene.walls.flatMap((w) => [w.a, w.b]));
   return fc
     .oneof(pointIn(scene.bounds), pointOnWallArb(scene.walls))
     .chain((origin) =>
-      fc.record(
-        { scene: fc.constant(scene), origin: fc.constant(origin), options: fc.oneof(probeOptionsArb, aimedOptionsArb(origin, endpoints)) },
-        plain,
-      ),
+      fc.record({ scene: fc.constant(scene), origin: fc.constant(origin), options: fc.oneof(probeOptionsArb, aimedOptionsArb(origin, endpoints)) }, plain),
     );
-});
+};
+
+// A grazing ray: it crosses a wall of the scene at a point `c` on the wall, `t` meters from its
+// origin, with `|sin|` of the angle between ray and wall just above the 1e-6 parallel threshold.
+// The origin is `c - t * D`, so it may lie outside the bounds.
+const grazingCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> =>
+  fc
+    .record(
+      {
+        wall: fc.constantFrom(...scene.walls),
+        s: unitInterval,
+        sin: finiteIn(1e-6 * (1 + 1e-6), 2e-6),
+        side: fc.constantFrom(-1, 1),
+        reverse: fc.boolean(),
+        t: finiteIn(1, 1500),
+      },
+      plain,
+    )
+    .chain(({ wall: { a, b }, s, sin, side, reverse, t }) => {
+      const heading = withoutNegativeZero(Math.atan2(b.y - a.y, b.x - a.x) + (reverse ? Math.PI : 0) + side * Math.asin(sin));
+      const origin = at(a.x + s * (b.x - a.x) - t * Math.cos(heading), a.y + s * (b.y - a.y) - t * Math.sin(heading));
+      return fc.record(
+        {
+          scene: fc.constant(scene),
+          origin: fc.constant(origin),
+          options: fc.record(
+            { rayCount: fc.constant(1), maxDistance: finiteIn(t, 2000), maxBounces: maxBouncesArb, fan: fc.record({ heading: fc.constant(heading), spread: spreadArb }, plain) },
+            plain,
+          ),
+        },
+        plain,
+      );
+    });
+
+// A ray aimed just past one end of a long wall, `n * 1e-9` m beyond it along the wall's line with
+// `n` in [0, 2000]. The long wall is added to the scene and the bounds widen to 1000 x 1000 m
+// (the other walls still fit), so the wall is up to about 1414 m long.
+const pastLongWallEndCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> => {
+  const size = SCENE_LIMITS.maxBoundsSize;
+  const bounds = { width: size, height: size };
+  return fc
+    .tuple(longSegmentIn(bounds), fc.integer({ min: 0, max: 2000 }), fc.boolean(), unitInterval, unitInterval)
+    .chain(([[a, b], n, pastB, fx, fy]) => {
+      const k = (n * 1e-9) / Math.hypot(b.x - a.x, b.y - a.y);
+      const target = pastB ? { x: b.x + k * (b.x - a.x), y: b.y + k * (b.y - a.y) } : { x: a.x - k * (b.x - a.x), y: a.y - k * (b.y - a.y) };
+      const origin = at(fx * size, fy * size);
+      const walls = [...scene.walls, { id: `w${scene.walls.length}`, a, b }];
+      return fc.record(
+        { scene: fc.constant({ ...scene, bounds, walls }), origin: fc.constant(origin), options: aimedOptionsArb(origin, fc.constant(target), fc.constant(2000)) },
+        plain,
+      );
+    });
+};
+
+/**
+ * Constructed probe edge cases (core-sdk "Shared generator rules"): parallel (and collinear)
+ * walls, closed boxes, short walls (`[0.001, 0.01]` m) near the far corner of the bounds, long
+ * walls up to the bounds diagonal, origins on a wall (exact endpoints and interpolated points),
+ * single rays aimed exactly at wall endpoints and shared corners, grazing rays (`|sin|` just
+ * above `1e-6`), and rays aimed just past the ends of long walls. Scenes are valid: walls inside
+ * bounds, at least `SCENE_LIMITS.minWallLength` long, unique ids, no `-0`. Origins may lie off
+ * the bounds (interpolated on-wall points by a rounding error, grazing-ray origins by up to
+ * 1500 m); `probe` accepts any finite origin.
+ */
+export const probeEdgeCaseArb: fc.Arbitrary<ProbeCase> = edgeSceneArb.chain((scene) =>
+  fc.oneof(
+    { arbitrary: onWallAndCornerCaseArb(scene), weight: 2 },
+    { arbitrary: grazingCaseArb(scene), weight: 1 },
+    { arbitrary: pastLongWallEndCaseArb(scene), weight: 1 },
+  ),
+);
 
 // ---------------------------------------------------------------------------------------------
 // Spatial mapping inputs

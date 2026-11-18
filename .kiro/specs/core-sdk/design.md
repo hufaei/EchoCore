@@ -558,7 +558,7 @@ Each property gets exactly one property test, tagged `// core-sdk Property N: <n
 - Scenes: bounds in `[1, 1000]`; coordinates finite and inside bounds; walls at least `SCENE_LIMITS.minWallLength` (0.001 m) long; up to 20 walls and 10 emitters per scene (enough for coverage, fast to run). The edge-case scene generator includes short walls, `[0.001, 0.01]` m long, at large coordinates (near 1000 m).
 - Angles: any finite double for normalization tests; `[-PI, PI]` and a few multiples of `2 * PI` elsewhere. This includes listener headings: Properties 10 to 13 draw headings from `[-PI, PI]` mixed with a few multiples of `2 * PI` added to such headings.
 - Probe options: `maxDistance` in `[0.1, 2000]` m, `rayCount` in `[1, 64]`, `maxBounces` in `[0, 16]`.
-- Probe edge cases: the probe edge-case generator includes grazing rays (`|sin|` of the angle between ray and wall just above `1e-6`) and rays aimed just past the endpoints of long walls (up to about 1414 m, the bounds diagonal). The review counterexamples are fixed regression examples (see "Example tests").
+- Probe edge cases: the probe edge-case generator includes grazing rays (`|sin|` of the angle between ray and wall just above `1e-6`) and rays aimed just past the endpoints of long walls (up to about 1414 m, the bounds diagonal). Grazing-ray origins may lie up to about 1500 m outside the scene bounds, because `probe` accepts any finite origin; Property 4 still uses origins inside bounds. The review counterexamples are fixed regression examples (see "Example tests").
 - Near-degenerate cases are filtered with `fc.pre` only where a property says so, and the filter tolerance is stated.
 - Generators never produce `-0` for coordinates unless the property is about it.
 
@@ -582,7 +582,7 @@ _Requirements: R3.2 to R3.14_
 
 ### Property 4: oracle agreement for first hits
 
-For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection over all walls computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. A ray whose oracle nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel (`|sin|` of the angle between the ray and the wall), is excluded individually; the other rays of the same case are still checked. A case whose rays are all excluded makes no assertion and is skipped.
+For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection with `t >= 1e-9` m (R5.4) over all walls, computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. A ray whose oracle nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel (`|sin|` of the angle between the ray and the wall), is excluded individually; the other rays of the same case are still checked. A case whose rays are all excluded makes no assertion and is skipped.
 
 _Requirements: R5.2, R5.3, R5.4_
 
