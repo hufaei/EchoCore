@@ -45,9 +45,10 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 2. THE repository SHALL provide root scripts `test`, `typecheck`, `build`, and `check` that run across the workspace on Windows PowerShell, macOS, and Linux.
 3. THE core SHALL compile with TypeScript `strict: true` as ESM only.
 4. THE core SHALL have zero runtime dependencies.
-5. THE core `package.json` SHALL declare `exports` with types, a `files` allowlist, `license: "MIT"`, `sideEffects: false`, a semantic version, and public publish access, and SHALL NOT reference workspace-only paths.
-6. WHEN the core is built, THE build SHALL emit JavaScript and declaration files into `dist/`, and the packed package SHALL contain only `dist/`, `package.json`, and `LICENSE` (plus `README.md` once it exists).
+5. THE core `package.json` SHALL declare `exports` with types (including an `./package.json` entry), a top-level `types` field, a `files` allowlist, `license: "MIT"`, `sideEffects: false`, a semantic version, public publish access, and a `prepack` script that runs the build, and SHALL NOT reference workspace-only paths.
+6. WHEN the core is built, THE build SHALL first clear `dist/` with a cross-platform command, SHALL then emit JavaScript and declaration files into `dist/`, and the packed package SHALL contain only `dist/`, `package.json`, `LICENSE`, and `README.md`.
 7. THE core tests SHALL run under Vitest in Node without a browser, and property tests SHALL use fast-check.
+8. WHEN a pull request is opened or updated, THE CI workflow SHALL run `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @echocore/core pack --dry-run`.
 
 ### R2. Scene model and coordinate convention
 
@@ -97,7 +98,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 1. THE core SHALL provide `probe(scene, origin, options)` that casts `options.rayCount` rays either evenly around a full circle or evenly across a fan defined by a heading and a spread.
 2. THE probe SHALL return, for each ray, its world angle, its first hit or `null`, and its path as a list of segments.
 3. EACH hit SHALL report the wall id, the hit point, the path distance from the origin, and the unit wall normal facing the incoming ray.
-4. THE first hit of a ray SHALL be the nearest intersection of the ray with any wall within `maxDistance`.
+4. THE first hit of a ray SHALL be the nearest intersection of the ray with any wall within `maxDistance`, ignoring intersections closer than `1e-9` m to the ray's start, so that a wall passing through the probe origin is ignored at the start of the ray, as the occlusion query ignores a wall whose line holds an endpoint (R6.3).
 5. WHEN `maxBounces` is greater than zero, THE probe SHALL reflect each ray about the hit wall's normal and continue, up to `maxBounces` reflections.
 6. THE probe SHALL stop every ray within `maxBounces + 1` segments and a total path length of at most `maxDistance`, for every valid scene, including parallel walls, rays through wall endpoints or corners, and origins on a wall.
 7. THE ray count, bounce limit, and maximum distance SHALL be parameters, not constants.
@@ -138,7 +139,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 6. WHEN the pool is full, THE engine SHALL steal the oldest one-shot voice, SHALL never steal a loop, and SHALL refuse the request when every voice is a loop.
 7. THE engine SHALL offer one-shot sounds and looping sounds attached to emitter ids, with updates for position and cue.
 8. WHEN the engine is disposed, THE engine SHALL stop all sources and disconnect all nodes, and SHALL close the context if it created it.
-9. WHEN an engine method receives a non-finite position or heading, or a cue whose `gain` is not a number in `[0, 1]`, whose `pitchRatio` or `lowpassHz` is not finite and positive, or whose `delaySeconds` is not finite and non-negative, THE engine SHALL throw a `RangeError` naming the argument before changing any audio state or claiming a voice.
+9. WHEN an engine method receives a position or heading that is not finite or not finite as a 32-bit float (`Number.isFinite(Math.fround(v))`), or a cue whose `gain` is not of type number or not in `[0, 1]`, whose `pitchRatio` or `lowpassHz` is not finite and positive, whose `delaySeconds` is not finite and non-negative, or any of whose fields is not finite as a 32-bit float, THE engine SHALL throw a `RangeError` naming the argument before changing any audio state or stealing or claiming a voice.
 
 ### R9. Sonar renderer
 
@@ -151,6 +152,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 5. THE renderer SHALL center the view on a listener and rotate it so that the listener heading points up, with relative bearing right drawn on the right.
 6. WHEN `prefers-reduced-motion` is set, THE renderer SHALL keep information-carrying reveals and MAY shorten or omit decorative ring motion.
 7. THE renderer SHALL drive frames with `requestAnimationFrame`, SHALL drop finished pulses, and SHALL cancel its frame loop on stop and dispose.
+8. THE core SHALL export the world-to-screen transform and the reveal timing functions used by the renderer, so that apps can place their own revealed markers consistently.
 
 ### R10. Public API and documentation
 

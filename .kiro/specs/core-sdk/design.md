@@ -21,6 +21,8 @@ graph TD
   index --> spatial[spatial.ts]
   index --> audio[audio-engine.ts adapter]
   index --> sonar[sonar-renderer.ts adapter]
+  index --> sched
+  index --> view
   fmt --> scene
   fmt --> angle
   probe --> geo[geometry.ts]
@@ -38,18 +40,18 @@ graph TD
 | `angle.ts` | pure | `normalizeAngle` |
 | `scene.ts` | pure | `Vec2`, `Wall`, `Emitter`, `Listener`, `SceneMeta`, `Scene` types |
 | `scene-format.ts` | pure | `parseScene`, `serializeScene`, `SCENE_LIMITS`, `SceneError` |
-| `geometry.ts` | pure, internal | vector helpers, ray/segment intersection, orientation test |
+| `geometry.ts` | pure, internal | vector helpers, ray/segment intersection, orientation test, the shared point and listener argument checks |
 | `probe.ts` | pure | `probe` and its option and result types |
 | `occlusion.ts` | pure | `wallsBetween` |
 | `spatial.ts` | pure | `relativeBearing`, `spatialize`, `Tuning`, `DEFAULT_TUNING`, `createTuning`, `SpatialCue` |
 | `voice-pool.ts` | pure, internal | voice allocation policy |
 | `audio-space.ts` | pure, internal | world-to-audio coordinate mapping |
 | `audio-engine.ts` | adapter | `createAudioEngine`, `AudioEngine` |
-| `sonar-schedule.ts` | pure, internal | reveal times, opacity, pulse lifetime |
-| `view.ts` | pure, internal | world-to-screen transform, edge cue position |
+| `sonar-schedule.ts` | pure, public helpers | public: `revealTime`, `hitOpacity`; internal: ring radius and opacity, pulse lifetime, `trailPairs` |
+| `view.ts` | pure, public helpers | public: `worldToScreen`, `ScreenPoint`; internal: edge cue position |
 | `sonar-renderer.ts` | adapter | `createSonarRenderer`, `SonarRenderer` |
 
-Internal modules are tested directly from `test/`, but only `index.ts` exports are public.
+Internal modules and internal names are tested directly from `test/`, but only `index.ts` exports are public. `view.ts` and `sonar-schedule.ts` are pure, public helpers for the names listed as public above; their other names stay internal.
 
 ## Coordinate convention
 
@@ -184,7 +186,7 @@ export function relativeBearing(listener: Listener, point: Vec2): number;
 export function spatialize(listener: Listener, point: Vec2, occludingWalls: number, tuning?: Tuning): SpatialCue;
 ```
 
-`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. `spatialize` and `relativeBearing` throw `RangeError` when `listener.heading` is not finite, wherever the point is, including at the listener position. `spatialize` assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
+`spatialize` throws `RangeError` when `occludingWalls` is not a non-negative integer or a point is not finite. `spatialize` and `relativeBearing` throw `RangeError` when `listener.heading` or `listener.position` is not finite, wherever the point is, including at the listener position. They use the shared listener check described under "Error handling". `spatialize` assumes `tuning` came from `DEFAULT_TUNING` or `createTuning`, and does not revalidate it on every call.
 
 ### Audio adapter
 
@@ -208,12 +210,19 @@ export interface AudioEngine {
 export function createAudioEngine(options?: AudioEngineOptions): AudioEngine;
 ```
 
+TSDoc notes the engine must carry:
+
+- `playOneShot` while the context is suspended schedules the sound; sounds scheduled this way start together when the context resumes.
+- `cue.delaySeconds` is the stylized echo delay. A direct sound (not an echo) passes `{ ...cue, delaySeconds: 0 }`.
+- Before the first `setListener` call, the Web Audio default listener applies: it sits at the world origin facing north (audio forward `(0, 0, -1)`, which is world heading `-PI / 2`).
+- `maxVoices` is a CPU cap, not a loudness control.
+
 ### Sonar renderer
 
 ```ts
 export interface SonarRendererOptions {
   readonly pixelsPerMeter?: number;     // default 20
-  readonly pulseSpeed?: number;         // meters per second, default 12
+  readonly pulseSpeed?: number;         // meters per second, default 1 / DEFAULT_TUNING.delayPerMeter (about 33.3)
   readonly holdSeconds?: number;        // full opacity after reveal, default 0.3
   readonly fadeSeconds?: number;        // fade to zero after hold, default 1.2
   readonly color?: string;              // CSS color, default "#00e5ff"
@@ -229,9 +238,25 @@ export interface SonarRenderer {
   dispose(): void;
 }
 export function createSonarRenderer(canvas: HTMLCanvasElement, options?: SonarRendererOptions): SonarRenderer;
+
+// Public view and reveal helpers, the same functions the renderer uses.
+export type ScreenPoint = { readonly x: number; readonly y: number };  // pixels, y down
+export function worldToScreen(listener: Listener, point: Vec2, width: number, height: number, pixelsPerMeter: number): ScreenPoint;
+export function revealTime(t0Seconds: number, distanceMeters: number, pulseSpeed: number): number;   // seconds
+export function hitOpacity(tSeconds: number, revealAtSeconds: number, holdSeconds: number, fadeSeconds: number): number; // [0, 1]
 ```
 
 The app owns canvas sizing (`width`, `height`, device pixel ratio). The renderer draws in the canvas's current pixel size.
+
+The default `pulseSpeed` is `1 / DEFAULT_TUNING.delayPerMeter` meters per second, which is `1 / 0.03`, about 33.3 m/s. A hit at distance `d` is then revealed after `d * delayPerMeter` seconds, the same delay `spatialize` gives its echo, so the reveal is in step with the echo. An app with a custom tuning passes `pulseSpeed: 1 / tuning.delayPerMeter` to stay in step. Echo delay is capped at `maxDelaySeconds` (1.2 s by default, so 40 m), and the reveal is not, so echoes from hits beyond the cap distance (`maxDelaySeconds / delayPerMeter`) no longer line up with their reveals.
+
+`worldToScreen`, `revealTime`, and `hitOpacity` are exported so that apps can draw their own revealed markers (emitters, for example) in the same listener-centred, heading-up view and with the same timing as the renderer. They are pure math and do not validate their inputs, which is an exception to the `RangeError` rule in "Error handling". Their TSDoc states the units and preconditions:
+
+- `worldToScreen`: finite listener position and heading, finite point, finite canvas `width` and `height` in pixels, and finite `pixelsPerMeter > 0`. Returns canvas pixels with `y` down; the listener sits at the canvas center.
+- `revealTime`: finite `t0Seconds`, finite `distanceMeters >= 0`, and finite `pulseSpeed > 0` in meters per second. Returns seconds, `t0 + distance / pulseSpeed`.
+- `hitOpacity`: finite times in seconds, and finite `holdSeconds >= 0` and `fadeSeconds >= 0`. Returns opacity in `[0, 1]`.
+
+Outside these preconditions the result is unspecified (it may be `NaN`).
 
 ## Data Models
 
@@ -275,11 +300,16 @@ The parser walks the input once and collects errors until it reaches `SCENE_LIMI
 
 Additional rules:
 
-- Paths use dot and bracket notation without a root prefix (`walls[3].b.x`). An error about the root object uses the empty path `""`.
+- `version` is a single integer, not a major/minor pair. Any change to the key set, including a new optional key, needs a new version. Readers accept exactly the versions they know and reject every other value.
+- Bounds are not walls. A ray or a sound path can leave the bounds freely; a producer that wants a closed perimeter adds perimeter walls itself.
+- Coordinates must lie in `[0, width] x [0, height]` exactly, with no tolerance. A producer clamps float noise (for example `-1e-12` or `width + 1e-12`) before writing.
+- Ids are unique per list: two walls may not share an id, and two emitters may not share an id, but a wall and an emitter may.
+- Paths use dot and bracket notation without a root prefix (`walls[3].b.x`). An error about the root object uses the empty path `""`. A key that does not match `/^[A-Za-z_$][\w$]*$/` is written in bracket form, `path["key"]`, with the key quoted by `JSON.stringify` and truncated by the same rule that error messages use to describe string values (a key longer than 20 characters keeps its first 20 characters followed by `...`, inside the quotes). For example, an unknown key `a b` on the root gives the path `["a b"]`, and on `walls[0]` it gives `walls[0]["a b"]`.
 - When either `bounds.width` or `bounds.height` is invalid, coordinate range checks on both axes are skipped (finiteness is still checked), so that one bad bound does not produce hundreds of errors.
 - When an id is duplicated, the error is reported at the later occurrence.
 - Numbers equal to `-0` are stored as `0`, so that serialization (which writes `0`) round-trips.
 - The parser reads own enumerable keys only and builds fresh objects and arrays. A `__proto__` key from `JSON.parse` is an own key and is reported as unknown.
+- `parseScene` never throws for JSON data, meaning any value that `JSON.parse` can produce. Objects with accessors, proxies, and other non-JSON objects are outside this contract.
 - The parser accepts already-parsed JSON. Reading and size-limiting the file is the app's job; apps should refuse files above 5 MB before calling `JSON.parse`.
 - Error messages are plain English sentences that name the expected value, for example `x must be a number between 0 and 40`.
 - String lengths (ids, tags, `meta.name`, `meta.source`) are counted in UTF-16 code units, as `String.prototype.length` reports them.
@@ -314,11 +344,11 @@ Absent optional keys are omitted. The serializer does not validate; serializing 
 
 For ray origin `P`, unit direction `D`, and wall `A`, `B` with `E = B - A`:
 
-- `denom = cross(D, E)`. When `|denom| <= 1e-9 * |E|`, the ray is parallel to the wall and there is no hit. Collinear overlap is also no hit.
+- `denom = cross(D, E)`. `PARALLEL_TOLERANCE` is `1e-6`, a bound on `|sin|` of the angle between the ray and the wall (the same threshold Property 4 uses for exclusion). When `|denom| <= PARALLEL_TOLERANCE * |E|`, the ray is parallel to the wall and there is no hit. Collinear overlap is also no hit. The code compares squares (`denom * denom <= PARALLEL_TOLERANCE ** 2 * dot(E, E)`) instead of calling `Math.hypot` per wall; this changes nothing beyond last-bit rounding.
 - `t = cross(A - P, E) / denom` (distance along the ray, because `|D| = 1`) and `u = cross(A - P, D) / denom` (position along the wall).
-- The wall is hit when `u` is in `[-1e-9, 1 + 1e-9]` and `t` is in `[tMin, remaining]`. Wall endpoints therefore count as hits.
-- `tMin` is `0` for the first segment and `1e-9` m for reflected segments.
-- The hit point is `P + t * D`. Because of the `u` slack, the reported point is within `1e-6` m of the wall segment.
+- The endpoint slack is `1e-9` m along the wall, measured in meters rather than in `u`. The wall is hit when `u` is in `[-1e-9 / |E|, 1 + 1e-9 / |E|]`, where `|E|` is the wall length in meters, and `t` is in `[tMin, remaining]`. Wall endpoints therefore count as hits.
+- `tMin` is `1e-9` m for every segment, the first one included. A ray never hits a wall through its own origin: a wall that passes through the probe origin is ignored at the start of the ray, as `wallsBetween` ignores a wall whose line holds an endpoint (R6.3). The ray can still hit that wall later, for example after a reflection.
+- The hit point is `P + t * D`. The slack and the parallel threshold together keep the reported point within `1e-6` m of the wall segment, for walls up to the longest a valid scene allows (about 1414 m, the bounds diagonal).
 
 Among all hit walls the smallest `t` wins. On an exact tie in `t` (for example two walls sharing the endpoint the ray hits; see the exact-tie example below), the wall that appears first in `scene.walls` wins, so results are deterministic.
 
@@ -333,7 +363,7 @@ Among all hit walls the smallest `t` wins. On an exact tie in `t` (for example t
 ```text
 remaining = maxDistance; start = origin; dir = ray direction; travelled = 0; skip = none
 repeat at most maxBounces + 1 times:
-  find nearest hit with t in [tMin, remaining], ignoring `skip`
+  find nearest hit with t in [tMin, remaining], ignoring `skip`   (tMin = 1e-9 m on every segment)
   if none: push segment (start -> start + remaining * dir, length remaining, hit null); stop
   travelled = min(maxDistance, travelled + t)
   push segment (start -> hit point, length t, hit with distance = travelled)
@@ -421,8 +451,9 @@ master: GainNode (masterGain) -> DynamicsCompressorNode (limiter) -> GainNode (o
 
 - Panner: `panningModel = "HRTF"`, `distanceModel = "linear"`, `rolloffFactor = 0`. Distance loudness comes from the cue gain only, so the browser does not attenuate a second time.
 - Limiter: `threshold = -6 dB`, `knee = 0`, `ratio = 20`, `attack = 0.003 s`, `release = 0.25 s`.
-- Makeup gain: the Web Audio specification makes `DynamicsCompressorNode` apply an automatic makeup gain of `(1 / curve(1.0)) ^ 0.6`. With the settings above, `curve(0 dBFS) = -6 + 6 / 20 = -5.7 dB`, so the makeup is `0.6 * 5.7 = +3.42 dB`. The compressor alone would therefore output about -2.3 dBFS for a 0 dBFS input and about -1.3 dBFS for a +20 dBFS input (16 loud voices summed), and transients inside the 3 ms attack window pass with the +3.4 dB boost.
-- Output trim: a fixed `GainNode` of `0.5` (-6 dB) after the limiter cancels the makeup and adds headroom. The steady-state ceiling becomes about -8.3 dBFS for a 0 dBFS input and about -7.3 dBFS for +20 dBFS, which leaves about 7 dB of headroom above the steady level for transients. The trim is a constant, not an option. `masterGain` (at most 1) scales the input to the limiter and can only lower these levels. The limiter is not a brick wall: a very loud sum can still overshoot inside the attack window, so the level is checked with a meter (manual checklist).
+- Makeup gain: the Web Audio specification makes `DynamicsCompressorNode` apply an automatic makeup gain of `(1 / curve(1.0)) ^ 0.6`. With the settings above, `curve(0 dBFS) = -6 + 6 / 20 = -5.7 dB`, so the makeup is `0.6 * 5.7 = +3.42 dB`. Above the threshold the curve is `-6 + (input + 6) / 20` dB. Sixteen full-scale voices in phase sum to `20 * log10(16)`, about +24.1 dBFS, and to about +22.1 dBFS after the default `masterGain` of 0.8. The compressor alone would therefore output about -2.3 dBFS for a 0 dBFS input and about -1.1 dBFS for the +24.1 dBFS worst case (`-6 + 30.1 / 20 + 3.42`), and transients inside the 3 ms attack window pass with the +3.4 dB boost.
+- Output trim: a fixed `GainNode` of `0.5` (-6.02 dB) after the limiter cancels the makeup and adds headroom. The steady-state level becomes about -8.3 dBFS for a 0 dBFS input, about -7.2 dBFS for +22.1 dBFS (16 voices at the default `masterGain`), and about -7.1 dBFS for +24.1 dBFS (16 voices at `masterGain = 1`). The steady-state ceiling is therefore about -7.1 dBFS, which leaves about 7 dB of headroom below full scale for transients. The trim is a constant, not an option. `masterGain` (at most 1) scales the input to the limiter and can only lower these levels.
+- The bound holds per engine. Two engines on one context sum after their own limiters, so apps use one engine per context. The bound also assumes buffer sample values in `[-1, 1]`; sample values above 1.0 in an `AudioBuffer` are the app's responsibility. The limiter is not a brick wall: a very loud sum can still overshoot inside the attack window, so the level is checked with a meter (manual checklist).
 - One-shot: start time `currentTime + cue.delaySeconds`, `playbackRate = cue.pitchRatio`, gain `cue.gain`, filter frequency `cue.lowpassHz`. The voice is released on the source's `ended` event.
 - Loop: `loop = true`, started immediately. `updateLoop` ramps gain and filter with `setTargetAtTime` (time constant 0.05 s) to avoid clicks, and moves the panner.
 - `setListener` writes `positionX/Y/Z` and `forwardX/Y/Z`, `upX/Y/Z` from `audio-space.ts`, using `setValueAtTime` when `AudioParam`s are available and the legacy `setPosition` and `setOrientation` otherwise (Firefox).
@@ -451,14 +482,17 @@ listenerOrientation(heading: number): { forward: Vec3; up: Vec3 } // ((cos h, 0,
 
 Every engine method validates its arguments before it writes an `AudioParam`, calls the legacy listener API, creates a node, or asks the pool for a slot, so a bad call never changes audio state and never steals or claims a voice. A failure throws `RangeError` naming the argument and its unit.
 
-- `setListener`: `listener.position` has finite `x` and `y`; `listener.heading` is finite.
-- `playOneShot`, `startLoop`, `updateLoop`: `position` has finite `x` and `y`, and the cue passes one shared rule: `gain` is finite and in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and `> 0`, and `delaySeconds` is finite and `>= 0`. `startLoop` and `updateLoop` check `delaySeconds` too, even though loops ignore it, so one cue rule applies everywhere.
+- `setListener`: the shared listener check (see "Error handling"): `listener.position` has finite `x` and `y`, and `listener.heading` is finite.
+- `playOneShot`, `startLoop`, `updateLoop`: `position` has finite `x` and `y`, and the cue passes one shared rule: `gain` is of type number and in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and `> 0`, and `delaySeconds` is finite and `>= 0`. `startLoop` and `updateLoop` check `delaySeconds` too, even though loops ignore it, so one cue rule applies everywhere.
+- Float32 range: Web Audio params are 32-bit floats, so every position coordinate, heading, and cue field the engine writes must also satisfy `Number.isFinite(Math.fround(v))`. A value such as `1e39` is a finite double but becomes `Infinity` as a float32; it throws `RangeError` naming the field.
 
-Why: `SpatialCue` is a public type, so an app can build a cue by hand instead of calling `spatialize`. The level analysis under "Graph" assumes every voice gain is at most 1; an unbounded gain would void the limiter headroom (hearing safety). Non-finite values would otherwise surface as an unnamed `TypeError` from Web Audio, possibly after a partial write. Per the error table, these are programmer errors. Calls after `dispose` stay no-ops and are not validated.
+Order: a call that fails validation never steals or claims a voice. When a valid call steals a voice, the engine builds the new voice's nodes first and only then silences the stolen voice, so the stolen voice stops only once its replacement is ready.
+
+Why: `SpatialCue` is a public type, so an app can build a cue by hand instead of calling `spatialize`. The level analysis under "Graph" assumes every voice gain is at most 1; an unbounded gain would void the limiter headroom (hearing safety). A `gain` that is not a number (for example the string `"0.5"`) could pass a numeric range comparison through coercion, so its type is checked. Non-finite values would otherwise surface as an unnamed `TypeError` from Web Audio, possibly after a partial write. Per the error table, these are programmer errors. Calls after `dispose` stay no-ops and are not validated.
 
 ### Dispose
 
-`dispose` stops every source, disconnects every node it created, and closes the context only if the engine created it. Calls after dispose are no-ops.
+`dispose` stops every source, disconnects every node it created, and closes the context only if the engine created it. When the engine's own context is already closed, `dispose` resolves and does not reject. Calls after dispose are no-ops.
 
 ## Sonar renderer
 
@@ -478,7 +512,7 @@ Only first hits are drawn. Bounced segments are for audio echoes, not visuals.
 - Background: the canvas is cleared to transparent each frame; the app styles the page background.
 - Ring: a thin circle stroked at the current radius, fading as it grows.
 - Hit points: small dots at their reveal opacity.
-- Wall trails: for rays `i` and `i + 1` (and the last and first ray in a full circle) whose first hits are on the same wall, a line joins the two points at the lower of their two opacities.
+- Wall trails: for rays `i` and `i + 1` (and the last and first ray in a full circle) whose first hits are on the same wall, a line joins the two points at the lower of their two opacities. The rule for which hits join is the pure internal helper `trailPairs` in `sonar-schedule.ts`, which the renderer uses: adjacent rays whose first hits are on the same wall join; a ray with no hit breaks the trail; a hit on a different wall breaks it; in a closed circle (`raysCloseCircle`) the last and first rays join; in a fan they do not.
 - Direction cues: an arc on the canvas edge centered on the screen direction of the bearing, with alpha equal to `strength`.
 
 ### View transform (`view.ts`)
@@ -495,18 +529,25 @@ So "ahead" is up and "right" (positive bearing, positive pan) is right on screen
 
 When `reducedMotion` is true, the ring is not drawn and `fadeSeconds` is halved. Hit points still appear at their reveal time, because the reveal carries the information.
 
+### Pulse validation
+
+`pulse(result)` throws `RangeError` when `result.origin` is not finite, or when any hit distance is not a finite number `>= 0` meters. A non-finite distance would give a non-finite pulse end time, so the pulse would never finish; the check keeps the pulse list bounded (R9.7). `setView` uses the shared listener check (see "Error handling").
+
 ### Lifecycle
 
-`start` requests animation frames until `stop`. `stop` cancels the pending frame. `dispose` stops, clears pulses and cues, and ignores later calls.
+`start` requests animation frames until `stop`. `stop` cancels the pending frame and keeps the last drawn frame visible on the canvas. `dispose` stops, clears pulses and cues, clears the canvas, and ignores later calls.
 
 ## Error handling
 
 | Situation | Behavior |
 | --- | --- |
-| Invalid scene data (untrusted) | `parseScene` returns `ok: false` with errors; never throws |
+| Invalid scene data (untrusted) | `parseScene` returns `ok: false` with errors; never throws for JSON data (values `JSON.parse` can produce). Accessors, proxies, and other non-JSON objects are outside the contract. |
 | Invalid arguments from app code (programmer error) | `RangeError` with a message naming the argument |
+| Arguments to `worldToScreen`, `revealTime`, `hitOpacity` | Not validated (pure math helpers). TSDoc states the preconditions; outside them the result is unspecified. |
 | Audio refused by the pool | `playOneShot` and `startLoop` return `false` |
 | Calls after `dispose` | No-ops |
+
+Listener arguments are checked by one shared internal check in `geometry.ts`, used by `spatialize` and `relativeBearing`, the audio engine's `setListener`, and the renderer's `setView`. It checks that `listener.position` has finite `x` and `y` and that `listener.heading` is finite, with one message style: `listener.position must have finite x and y in meters, got (<x>, <y>)` and `listener.heading must be a finite angle in radians, got <value>`. The audio engine applies the float32 rule on top of it.
 
 ## Correctness properties
 
@@ -514,9 +555,10 @@ Each property gets exactly one property test, tagged `// core-sdk Property N: <n
 
 ### Shared generator rules
 
-- Scenes: bounds in `[1, 1000]`; coordinates finite and inside bounds; walls at least `0.01` m long; up to 20 walls and 10 emitters per scene (enough for coverage, fast to run).
-- Angles: any finite double for normalization tests; `[-PI, PI]` and a few multiples of `2 * PI` elsewhere.
+- Scenes: bounds in `[1, 1000]`; coordinates finite and inside bounds; walls at least `SCENE_LIMITS.minWallLength` (0.001 m) long; up to 20 walls and 10 emitters per scene (enough for coverage, fast to run). The edge-case scene generator includes short walls, `[0.001, 0.01]` m long, at large coordinates (near 1000 m).
+- Angles: any finite double for normalization tests; `[-PI, PI]` and a few multiples of `2 * PI` elsewhere. This includes listener headings: Properties 10 to 13 draw headings from `[-PI, PI]` mixed with a few multiples of `2 * PI` added to such headings.
 - Probe options: `maxDistance` in `[0.1, 2000]` m, `rayCount` in `[1, 64]`, `maxBounces` in `[0, 16]`.
+- Probe edge cases: the probe edge-case generator includes grazing rays (`|sin|` of the angle between ray and wall just above `1e-6`) and rays aimed just past the endpoints of long walls (up to about 1414 m, the bounds diagonal). The review counterexamples are fixed regression examples (see "Example tests").
 - Near-degenerate cases are filtered with `fc.pre` only where a property says so, and the filter tolerance is stated.
 - Generators never produce `-0` for coordinates unless the property is about it.
 
@@ -540,7 +582,7 @@ _Requirements: R3.2 to R3.14_
 
 ### Property 4: oracle agreement for first hits
 
-For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection over all walls computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. A ray whose oracle nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel (`|sin|` of the angle between the ray and the wall), is excluded individually; the other rays of the same case are still checked.
+For every scene, origin inside bounds, and ray, the first hit equals the brute-force nearest intersection over all walls computed by an independent oracle in the test file. The oracle solves the 2x2 system `P + tD = A + u(B - A)` with Cramer's rule written separately from `geometry.ts`. Both are `null`, or both report the same wall (or walls tied within `1e-9` m) and distances within `1e-6` m. A ray whose oracle nearest candidate has `u` within `1e-6` of `0` or `1`, or is within `1e-6` of parallel (`|sin|` of the angle between the ray and the wall), is excluded individually; the other rays of the same case are still checked. A case whose rays are all excluded makes no assertion and is skipped.
 
 _Requirements: R5.2, R5.3, R5.4_
 
@@ -552,7 +594,7 @@ _Requirements: R5.3, R5.6_
 
 ### Property 6: reflection law
 
-For every probe with `maxBounces >= 1`, at each hit followed by another segment, the outgoing direction equals `D - 2 * dot(D, n) * n` within `1e-6`, where `D` is the incoming unit direction and `n` the hit normal. Equivalently, the angles of incidence and reflection are equal. Segments shorter than `1e-6` m are skipped when deriving directions.
+For every probe with `maxBounces >= 1`, at each hit followed by another segment, the outgoing direction equals `D - 2 * dot(D, n) * n` within `1e-6`, where `D` is the incoming unit direction and `n` the hit normal. Equivalently, the angles of incidence and reflection are equal. Segments shorter than `1e-6` m are skipped when deriving directions. In addition, for every segment after the first that is at least that minimum direction length, the normal of the hit that ends the segment faces the incoming ray: `dot(n, D) < 0`, where `D` is the segment's own unit direction.
 
 _Requirements: R5.5_
 
@@ -606,7 +648,7 @@ _Requirements: R7.7, R5.4_
 
 ### Property 14: audio boundary keeps sides
 
-For every heading `h` and point `p` with relative bearing not `0` or `PI`, the dot product of the audio-space vector `toAudioPosition(p) - toAudioPosition(L)` with the audio right vector `forward x up` has the same sign as the pan. This guards against a left/right inversion at the Web Audio boundary. Points closer than `1e-150` m to the listener are excluded, because a subnormal offset can underflow the dot product to `0` while `pan` stays nonzero; this is a floating-point limit, not a side inversion.
+For every heading `h` and point `p` with relative bearing not `0` or `PI`, the dot product of the audio-space vector `toAudioPosition(p) - toAudioPosition(L)` with the audio right vector `forward x up` has the same sign as the pan. This guards against a left/right inversion at the Web Audio boundary. Points closer than `1e-150` m to the listener are excluded, because a subnormal offset can underflow the dot product to `0` while `pan` stays nonzero; this is a floating-point limit, not a side inversion. Cases with `|sin(bearing)| < 1e-9` are also filtered: near `0` and `PI`, rounding in the audio-space vectors can give a zero dot product while `pan` is a tiny nonzero value. The filter keeps only bearings where the sign of the dot product is well defined.
 
 _Requirements: R8.4, R7.5_
 
@@ -614,14 +656,14 @@ _Requirements: R8.4, R7.5_
 
 | Module | Cases |
 | --- | --- |
-| scene format | The product brief sample parses; each error message is readable; `walls` over the limit gives one error; at most 50 errors; `-0` becomes `0`; `__proto__` key is rejected |
-| probe | The corner example above; the exact-tie example in both wall orders; a ray along a wall (parallel, no hit); origin on a wall; a closed box with `maxBounces = 16`; fan angles for `rayCount = 1` and `rayCount = 3` |
+| scene format | The product brief sample parses; each error message is readable; a missing `version` gives `version is missing; this build reads version 1`; `walls` over the limit gives one error; at most 50 errors; `-0` becomes `0`; `__proto__` key is rejected; an unknown key with a non-identifier name (for example `a b`) is reported at a bracket-form path (`["a b"]`) |
+| probe | The corner example above; the exact-tie example in both wall orders; a ray along a wall (parallel, no hit); origin on a wall: the wall through the origin is ignored at the start of the ray and the rays see the other walls; a closed box with `maxBounces = 16`; fan angles for `rayCount = 1` and `rayCount = 3`; review counterexample 1: a long wall from `(0, 0)` to `(1000, 1000)` and a ray from `(1000, 0)` aimed at `u = 1 + 9e-10`, which must miss or hit within `1e-6` m of the segment; review counterexample 2: a grazing ray at about `2.5e-9` rad against a slanted wall, with `t` about 1463 m, which is treated as parallel (no hit) |
 | occlusion | Through a shared corner counts 2; endpoint on a wall's line counts 0; `from === to` gives 0 |
 | spatial | `createTuning` rejects each out-of-range field; behind the listener lowers the cutoff |
 | voice pool | 17th sound steals the oldest one-shot; all loops refuses; a released slot is reused |
 | audio space | Heading north: an emitter to the east has positive audio `x` relative to the listener |
-| audio engine | Invalid options (`masterGain` outside `[0, 1]` or `NaN`, `maxVoices` not an integer >= 1) throw `RangeError`; a cue from `spatialize` passes the cue check, and each invalid cue field throws `RangeError` naming the field |
-| sonar schedule | Reveal time equals distance / speed; opacity stays in `[0, 1]`; the pulse end time |
+| audio engine | Invalid options (`masterGain` outside `[0, 1]` or `NaN`, `maxVoices` not an integer >= 1) throw `RangeError`; a cue from `spatialize` passes the cue check, and each invalid cue field throws `RangeError` naming the field; cue fields that are finite doubles but out of float32 range (for example `1e39`) and a `gain` that is not of type number throw `RangeError` |
+| sonar schedule | Reveal time equals distance / speed; opacity stays in `[0, 1]`; the pulse end time; trail pairs: adjacent hits on the same wall join, a missed ray breaks the trail, a different wall breaks it, a closed circle joins the last and first rays, a fan does not |
 | view | Ahead maps up; positive bearing maps right; the edge cue for bearing `PI / 2` is on the right border |
 
 ## Manual checklists
@@ -635,7 +677,7 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 - [ ] No audio and no `AudioContext` warning before the first click or key press.
 - [ ] Facing north, an emitter to the east is heard on the right; after turning 180 degrees it is on the left.
 - [ ] An emitter behind one wall sounds quieter and duller than with a clear path.
-- [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -8 dBFS or lower.
+- [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -7 dBFS or lower (the steady-state ceiling is about -7.1 dBFS, see "Graph").
 - [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing.
 - [ ] `dispose` silences everything; the browser's media indicator turns off when the engine created the context.
 
@@ -659,7 +701,7 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 
 | Requirement | Covered by |
 | --- | --- |
-| R1 | Task group 1 checks: `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm build`, `pnpm pack --dry-run` |
+| R1 | CI on every pull request: `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @echocore/core pack --dry-run`; review of `package.json` (`exports`, top-level `types`, `files`, `prepack`) |
 | R2 | Property 1; Property 12; Property 13; type definitions; review of vocabulary |
 | R3 | Properties 2 and 3; scene format example tests |
 | R4 | Property 2 |
@@ -667,5 +709,5 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 | R6 | Property 9; occlusion example tests |
 | R7 | Properties 8, 10, 11, 12, 13; spatial example tests |
 | R8 | Property 14; voice pool, audio space, and audio engine example tests; audio checklist |
-| R9 | Sonar schedule and view example tests; canvas checklist |
+| R9 | Sonar schedule (including trail pairs) and view example tests; review of the `index.ts` exports for R9.8; canvas checklist |
 | R10 | Review: exports, TSDoc, README "hello echo" example |

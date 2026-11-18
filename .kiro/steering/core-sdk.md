@@ -42,7 +42,7 @@ Geometry is exact; the mapping from geometry to sound (echo delay, loudness, pit
 ## Public API and format
 
 - Export only from `src/index.ts`. Everything else is internal.
-- `.echocore.json` has a `version` field. The parser rejects unknown major versions.
+- `.echocore.json` has a `version` field. The parser rejects unknown versions.
 - A breaking change to the API or the format updates the `core-sdk` spec, bumps the version, and is noted for the `echocore-map-scout` repository.
 
 ## Performance
