@@ -7,7 +7,7 @@
 - **Pure modules** (angles, scene model, scene format, geometry, probing, occlusion, spatial mapping, voice pool, audio coordinate mapping, sonar schedule, view transform) use no DOM or Web Audio types and run in Node under Vitest.
 - **Adapters** (`audio-engine.ts`, `sonar-renderer.ts`) translate pure results into browser calls. They contain no math beyond unit conversion.
 
-Geometry is exact within stated tolerances. The mapping from geometry to sound is stylized: perceptual, monotonic, and tunable (ADR-0001). The package is publishable but not published by this spec (ADR-0003).
+Geometry is exact within stated tolerances. The mapping from geometry to sound is stylized: perceptual, monotonic, and tunable (ADR-0001). The package is published as `@jltnoorg/echocore` (ADR-0003, ADR-0005) by a tag-triggered workflow (see "Releasing").
 
 ## Architecture
 
@@ -28,6 +28,9 @@ graph TD
   probe --> geo[geometry.ts]
   probe --> angle
   occ --> geo
+  index --> move[movement.ts]
+  move --> geo
+  move --> occ
   spatial --> angle
   audio --> pool[voice-pool.ts]
   audio --> amap[audio-space.ts]
@@ -43,6 +46,7 @@ graph TD
 | `geometry.ts` | pure, internal | vector helpers, ray/segment intersection, orientation test, the shared point and listener argument checks |
 | `probe.ts` | pure | `probe` and its option and result types |
 | `occlusion.ts` | pure | `wallsBetween` |
+| `movement.ts` | pure | `slideMove` |
 | `spatial.ts` | pure | `relativeBearing`, `spatialize`, `Tuning`, `DEFAULT_TUNING`, `createTuning`, `SpatialCue` |
 | `voice-pool.ts` | pure, internal | voice allocation policy |
 | `audio-space.ts` | pure, internal | world-to-audio coordinate mapping |
@@ -152,6 +156,15 @@ export function wallsBetween(scene: Scene, from: Vec2, to: Vec2): number;
 
 `probe` and `wallsBetween` accept any finite origin and endpoints; they do not require the points to be inside the bounds. They throw `RangeError` for non-finite points, because that is a programmer error.
 
+### Movement
+
+```ts
+/** Moves a circle of `radius` meters from `from` toward `to`, sliding along walls. Returns a new point. */
+export function slideMove(scene: Scene, from: Vec2, to: Vec2, radius: number): Vec2;
+```
+
+`slideMove` throws `RangeError` when `from` or `to` is not finite, or `radius` is not a finite number `>= 0.001` m (`SCENE_LIMITS.minWallLength`; a smaller circle would sit within rounding of a wall line). Like `probe`, it accepts points outside the bounds. The algorithm is under "Movement" below.
+
 ### Spatial mapping
 
 ```ts
@@ -204,6 +217,7 @@ export interface AudioEngine {
   startLoop(id: string, buffer: AudioBuffer, position: Vec2, cue: SpatialCue): boolean;
   updateLoop(id: string, position: Vec2, cue: SpatialCue): void;
   stopLoop(id: string): void;
+  setMasterGain(gain: number): void;   // linear gain in [0, 1]; ramps, throws RangeError otherwise
   dispose(): Promise<void>;
 }
 /** Call from a user gesture (autoplay policy). */
@@ -216,6 +230,7 @@ TSDoc notes the engine must carry:
 - `cue.delaySeconds` is the stylized echo delay. A direct sound (not an echo) passes `{ ...cue, delaySeconds: 0 }`.
 - Before the first `setListener` call, the Web Audio default listener applies: it sits at the world origin facing north (audio forward `(0, 0, -1)`, which is world heading `-PI / 2`).
 - `maxVoices` is a CPU cap, not a loudness control.
+- `setMasterGain` is the app's volume control. It scales the input to the limiter, so it can only lower the levels analysed under "Graph".
 
 ### Sonar renderer
 
@@ -400,6 +415,47 @@ Worked example (an exact tie): walls `w1` from `(10, 0)` to `(10, 5)` and `w2` f
 - Consequences: an endpoint lying on a wall's line does not count that wall (R6.3). A path through a corner shared by two walls counts both, so closed rooms do not leak sound through exact corners. Collinear walls do not count.
 - When `from` equals `to`, the result is `0`.
 
+## Movement
+
+`slideMove(scene, from, to, radius)` moves a circle of radius `r` along the displacement `d = to - from`. Each wall is treated as a capsule: the set of points within `r` of the segment, made of the segment interior band and two endpoint discs.
+
+### Contact test
+
+For the current position `p`, the remaining displacement `d`, and a wall `A`, `B`, let `q` be the closest point of the segment to `p` and `c = |p - q|` the clearance. A wall is approached when the move goes against the outward direction: `dot(d, p - q) < -APPROACH_EPS * |d| * c`, with `APPROACH_EPS = 1e-12`. A move that is tangent within that epsilon counts as not approaching, so sliding along a wall the mover already touches does not stop on every iteration.
+
+- **Overlap** (`c < r`): if the wall is approached, contact happens at `t = 0` with normal `(p - q) / c`. When `c` is below `1e-12` m (the center is on the wall line), the normal is the wall's unit perpendicular that faces against `d`. A wall that is not approached is ignored for this leg: moving along or away from it cannot cross it or reduce the clearance (moving away from an end disc with a non-negative dot product cannot reach the segment interior).
+- **Interior band**: with the wall's unit perpendicular `n` oriented so that `s0 = dot(p - A, n) >= 0`, and `sd = dot(d, n)`, the band is reached when `s0 >= r` and `sd < 0`, at `t = (r - s0) / sd`. The contact counts only when `t` is in `[0, 1]` and the contact point projects onto the segment (`u` in `[0, 1]`). Normal: `n`.
+- **End discs**: for each endpoint `E` with `c_E = |p - E| >= r`, solve `|p + t d - E| = r` for the smaller root (`a = dot(d, d)`, `b = 2 dot(p - E, d)`, `k = |p - E|^2 - r^2`; contact when `b < 0` and `b^2 - 4ak >= 0`, `t = (-b - sqrt(b^2 - 4ak)) / (2a)`), kept when `t` is in `[0, 1]`. Normal: `(p + t d - E) / r`.
+
+A circle whose center passes through the segment must touch the interior band or an end disc first (the capsule is convex), so these cases find every contact. The earliest `t` over all walls wins; on a tie, the first wall in `scene.walls` wins.
+
+### Slide loop
+
+```text
+p = from; d = to - from; waypoints = [from]
+repeat at most MAX_CONTACTS (4) times:
+  if d is the zero vector: stop
+  find the earliest contact (t, n) over all walls
+  if none: p = p + d; stop          (on the first leg, p = a copy of `to` exactly)
+  t' = max(0, t - SKIN / |d|)       (SKIN = 1e-6 m; stop just short of the contact)
+  p = p + t' d; waypoints.push(p)
+  d = (1 - t') d
+  if dot(d, n) < 0: d = d - dot(d, n) n   (drop the part of the move into the wall; keep the slide)
+when the loop ends by running out of contacts, the remaining displacement is dropped
+if wallsBetween(scene, from, p) > 0:
+  p = the latest waypoint w with wallsBetween(scene, from, w) === 0   (from itself always qualifies)
+return a new point { x: p.x, y: p.y }
+```
+
+Notes:
+
+- Each leg is no longer than the remaining displacement, and the projection never lengthens it, so the path length, and therefore `|result - from|`, is at most `|d|` up to rounding (R11.6).
+- A move that meets no wall returns `to` exactly, not `from + (to - from)`, which can differ from `to` in the last bit (R11.7).
+- Every leg keeps the clearance of each wall at least `r - SKIN` once the wall is reached, so a mover that starts clear stays clear within `1e-6` m (R11.4). In a concave corner the slide bounces between the two walls; each bounce shortens the displacement, and after `MAX_CONTACTS` contacts the rest is dropped, so the mover stops in the corner.
+- Single legs never cross a wall. A slide path of several legs can still bend around a wall's end so that the straight chord from `from` to the end point crosses that wall. The final `wallsBetween` check catches this and steps back to the latest waypoint whose chord is clear, which keeps R11.3 true by construction. It costs one `wallsBetween` call per move, plus at most `MAX_CONTACTS` more in that rare case.
+- Rounding tolerance for R11.5: the approach epsilon lets a tangent move reduce the clearance of an overlapped wall by at most `APPROACH_EPS * |d|`, which is below `1e-9` m for any move within the bounds (`|d|` up to about 1414 m).
+- Cost: `O(MAX_CONTACTS * walls)` plus one `wallsBetween`, with no per-wall allocation. Apps call it once per mover per simulation step.
+
 ## Spatial mapping
 
 All formulas are stylized and tunable (ADR-0001). Let `d` be the distance, `b` the relative bearing, and `w` the number of occluding walls.
@@ -456,6 +512,7 @@ master: GainNode (masterGain) -> DynamicsCompressorNode (limiter) -> GainNode (o
 - The bound holds per engine. Two engines on one context sum after their own limiters, so apps use one engine per context. The bound also assumes buffer sample values in `[-1, 1]`; sample values above 1.0 in an `AudioBuffer` are the app's responsibility. The limiter is not a brick wall: a very loud sum can still overshoot inside the attack window, so the level is checked with a meter (manual checklist).
 - One-shot: start time `currentTime + cue.delaySeconds`, `playbackRate = cue.pitchRatio`, gain `cue.gain`, filter frequency `cue.lowpassHz`. The voice is released on the source's `ended` event.
 - Loop: `loop = true`, started immediately. `updateLoop` ramps gain and filter with `setTargetAtTime` (time constant 0.05 s) to avoid clicks, and moves the panner.
+- Master gain: `options.masterGain` and `setMasterGain` share one internal check (`assertMasterGain`): the value is of type number and in `[0, 1]`, otherwise `RangeError` naming the argument. `setMasterGain` checks first, then calls `master.gain.setTargetAtTime(gain, currentTime, 0.05)`, the same ramp as loop updates, so a volume change does not click. It is a no-op after dispose. A stream of calls (a slider being dragged) just retargets the ramp.
 - `setListener` writes `positionX/Y/Z` and `forwardX/Y/Z`, `upX/Y/Z` from `audio-space.ts`, using `setValueAtTime` when `AudioParam`s are available and the legacy `setPosition` and `setOrientation` otherwise (Firefox).
 - `createAudioEngine` creates a context (unless one is passed) and calls `resume()`. The TSDoc states that it must run inside a user gesture handler.
 
@@ -652,6 +709,18 @@ For every heading `h` and point `p` with relative bearing not `0` or `PI`, the d
 
 _Requirements: R8.4, R7.5_
 
+### Property 15: movement never tunnels
+
+For every valid scene, `from` and `to` inside the bounds, and radius in `[0.05, 2]` m, `r = slideMove(scene, from, to, radius)` satisfies `wallsBetween(scene, from, r) === 0`. In addition, when `from` is at least `radius` from every wall segment, `r` is at least `radius - 1e-6` m from every wall segment. Clearance is measured by a point-to-segment distance written in the test file, independently of `movement.ts`. The generator mixes free targets, targets aimed straight at, diagonally into, and just past the ends of walls, targets beyond a wall (so that the straight path crosses it), and `from` points inside a closed box and in concave corners, with displacements from `0` to the bounds diagonal. No filtering.
+
+_Requirements: R11.2, R11.3, R11.4, R11.9_
+
+### Property 16: movement is bounded and exact when free
+
+For every case of the Property 15 generator, `|r - from| <= |to - from| * (1 + 1e-12) + 1e-12` m. When the segment from `from` to `to` keeps a distance of at least `radius + 1e-6` m from every wall segment (segment-to-segment distance, computed in the test file), `r` equals `to` exactly (`r.x === to.x && r.y === to.y`).
+
+_Requirements: R11.6, R11.7_
+
 ## Example tests
 
 | Module | Cases |
@@ -659,10 +728,11 @@ _Requirements: R8.4, R7.5_
 | scene format | The product brief sample parses; each error message is readable; a missing `version` gives `version is missing; this build reads version 1`; `walls` over the limit gives one error; at most 50 errors; `-0` becomes `0`; `__proto__` key is rejected; an unknown key with a non-identifier name (for example `a b`) is reported at a bracket-form path (`["a b"]`) |
 | probe | The corner example above; the exact-tie example in both wall orders; a ray along a wall (parallel, no hit); origin on a wall: the wall through the origin is ignored at the start of the ray and the rays see the other walls; a closed box with `maxBounces = 16`; fan angles for `rayCount = 1` and `rayCount = 3`; review counterexample 1: a long wall from `(0, 0)` to `(1000, 1000)` and a ray from `(1000, 0)` aimed at `u = 1 + 9e-10`, which must miss or hit within `1e-6` m of the segment; review counterexample 2: a grazing ray at about `2.5e-9` rad against a slanted wall, with `t` about 1463 m, which is treated as parallel (no hit) |
 | occlusion | Through a shared corner counts 2; endpoint on a wall's line counts 0; `from === to` gives 0 |
+| movement | A diagonal move into a long straight wall slides along it (the result is on the starting side, at clearance `radius` within `1e-6` m, and moved along the wall); a move into a concave corner stops in the corner; a move that grazes a wall's end slides around the end disc and continues; `from === to` returns `to`; a mover that starts overlapping a wall can move away from it and along it but not toward it (clearance does not drop by more than `1e-9` m); a long slide that would wrap around a wall's end returns a waypoint whose chord crosses no wall; `RangeError` for a non-finite point and for `radius` `0`, `0.0009`, `NaN`, and `Infinity`; `radius` `0.001` is accepted |
 | spatial | `createTuning` rejects each out-of-range field; behind the listener lowers the cutoff |
 | voice pool | 17th sound steals the oldest one-shot; all loops refuses; a released slot is reused |
 | audio space | Heading north: an emitter to the east has positive audio `x` relative to the listener |
-| audio engine | Invalid options (`masterGain` outside `[0, 1]` or `NaN`, `maxVoices` not an integer >= 1) throw `RangeError`; a cue from `spatialize` passes the cue check, and each invalid cue field throws `RangeError` naming the field; cue fields that are finite doubles but out of float32 range (for example `1e39`) and a `gain` that is not of type number throw `RangeError` |
+| audio engine | Invalid options (`masterGain` outside `[0, 1]` or `NaN`, `maxVoices` not an integer >= 1) throw `RangeError`; `assertMasterGain` accepts `0` and `1` and rejects `-0.0001`, `1.0001`, `NaN`, and the string `"0.5"`; a cue from `spatialize` passes the cue check, and each invalid cue field throws `RangeError` naming the field; cue fields that are finite doubles but out of float32 range (for example `1e39`) and a `gain` that is not of type number throw `RangeError` |
 | sonar schedule | Reveal time equals distance / speed; opacity stays in `[0, 1]`; the pulse end time; trail pairs: adjacent hits on the same wall join, a missed ray breaks the trail, a different wall breaks it, a closed circle joins the last and first rays, a fan does not |
 | view | Ahead maps up; positive bearing maps right; the edge cue for bearing `PI / 2` is on the right border |
 
@@ -680,6 +750,7 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 - [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -7 dBFS or lower (the steady-state ceiling is about -7.1 dBFS, see "Graph").
 - [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing.
 - [ ] A cue or position outside the 32-bit float range (for example `lowpassHz: 1e39`) throws `RangeError`, and the sounds already playing keep playing.
+- [ ] Dragging the master volume slider (`setMasterGain`) while sounds play changes the level smoothly, with no clicks, and `0` silences the output.
 - [ ] `dispose` silences everything; the browser's media indicator turns off when the engine created the context.
 
 ### Canvas
@@ -698,17 +769,30 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 - The manual check page in `packages/core/demo/` has no automated tests. It exists so the manual checklists can be run.
 - A failing property records its seed and counterexample in the task report, and the counterexample becomes a fixed example test after the fix.
 
+## Releasing
+
+`.github/workflows/publish.yml` runs on a pushed tag `core-v<version>` (R1.9).
+
+- Permissions: `contents: read` and `id-token: write` (OIDC for npm trusted publishing). The job runs in a GitHub environment named `npm`, which the owner can protect with required reviewers.
+- Steps: checkout, pnpm, Node 24 (its bundled npm is newer than the 11.5.1 that trusted publishing needs), `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, a version check, then `npm publish` in `packages/core`.
+- Version check: the tag without its `core-v` prefix must equal `packages/core/package.json` `version`; otherwise the job fails before publishing.
+- `npm publish` runs `prepack`, which rebuilds `dist`. The core has no dependencies, so no `workspace:` protocol needs rewriting. Provenance is attached automatically for a public package published from a public repository through trusted publishing.
+- One-time setup and the release steps for the owner are in [`docs/releasing.md`](../../../docs/releasing.md): the first version is published by hand, because a trusted publisher can only be added to an existing package, and the first CI publish must follow within 2 days of adding the trusted publisher.
+
+CI (`ci.yml`) cancels an in-progress run when a newer commit arrives on the same ref (`concurrency`) and has a job timeout.
+
 ## Traceability
 
 | Requirement | Covered by |
 | --- | --- |
-| R1 | CI on every pull request: `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @jltnoorg/echocore pack --dry-run`; review of `package.json` (`exports`, top-level `types`, `files`, `prepack`) |
+| R1 | CI on every pull request: `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @jltnoorg/echocore pack --dry-run`; review of `package.json` (`exports`, top-level `types`, `files`, `prepack`); review of `publish.yml` and the first tag-triggered release for R1.9 |
 | R2 | Property 1; Property 12; Property 13; type definitions; review of vocabulary |
 | R3 | Properties 2 and 3; scene format example tests |
 | R4 | Property 2 |
 | R5 | Properties 4, 5, 6, 7, 8, 13; probe example tests |
 | R6 | Property 9; occlusion example tests |
 | R7 | Properties 8, 10, 11, 12, 13; spatial example tests |
-| R8 | Property 14; voice pool, audio space, and audio engine example tests; audio checklist |
+| R8 | Property 14; voice pool, audio space, and audio engine example tests (including `assertMasterGain` for R8.10); audio checklist |
 | R9 | Sonar schedule (including trail pairs) and view example tests; review of the `index.ts` exports for R9.8; canvas checklist |
 | R10 | Review: exports, TSDoc, README "hello echo" example |
+| R11 | Properties 15 and 16; movement example tests |
