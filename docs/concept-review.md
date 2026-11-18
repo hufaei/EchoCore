@@ -88,7 +88,7 @@ Real-world SVG floor plans are messy: transforms, curves, hatch fills, text-as-p
 - Every output goes through the core's own scene validator before download.
 - Package it as a Crew app with an agent, a skill, an MCP tool, and a file action on `.svg` files.
 - The CSV path only matters if Mode A ships, so it moves to P2 with Mode A.
-- To reuse the validator, publish `@jltnoorg/echocore` to npm. This also shows that the skeleton is reusable outside this repository.
+- To reuse the validator, publish the core to npm (named `@jltnoorg/echocore` since ADR-0005). This also shows that the skeleton is reusable outside this repository.
 
 ### F8. Show that the skeleton is lean
 
@@ -139,7 +139,7 @@ HRTF panners cost CPU, and many simultaneous voices can stutter on modest laptop
 | D1 | What happens to SonarSight Mode A? | Stretch goal (P2). [ADR-0002](adr/0002-sonarsight-mvp-is-building-preview.md) |
 | D2 | Acoustic model | Stylized acoustics on top of true geometry. [ADR-0001](adr/0001-stylized-acoustics-on-true-geometry.md) |
 | D3 | Build order | Core, then EchoCrypt, then SonarSight Mode B, then the Crew App, which is planned last |
-| D4 | How the Crew App reuses the core | Publish `@jltnoorg/echocore` to npm; the owner sets up the npm account and scope. [ADR-0003](adr/0003-publish-core-to-npm.md), scope amended by [ADR-0005](adr/0005-publish-under-jltnoorg-scope.md) |
+| D4 | How the Crew App reuses the core | Publish the core to npm (named `@jltnoorg/echocore` since ADR-0005). [ADR-0003](adr/0003-publish-core-to-npm.md), scope amended by [ADR-0005](adr/0005-publish-under-jltnoorg-scope.md) |
 | D5 | Hosting | GitHub Pages, with Vercel as the fallback. [ADR-0004](adr/0004-host-apps-on-github-pages.md) |
 | D6 | UI prototypes before the app specs | Not now. The wireframes in the product brief are enough until the core is done. |
 | D7 | Can a clap reveal wraiths? | No. Wraiths are located by sound and the red edge cue only. |
