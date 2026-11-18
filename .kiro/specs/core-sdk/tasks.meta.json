@@ -143,6 +143,172 @@
         "chatSessionId": "sess_635283e1-5b32-40d8-8d8a-eb38fa921d45",
         "timestamp": 1794901127760
       }
+    ],
+    "5.5 Create the manual check page in `packages/core/demo/` with the audio section": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963143
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908968867
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794909385064
+      }
+    ],
+    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design on the manual check page (`pnpm --filter @echocore/core demo`)": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963266
+      }
+    ],
+    "6.1 Write the renderer helper tests": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963409
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794909385421
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794909786661
+      }
+    ],
+    "6.2 Implement `src/sonar-schedule.ts` and `src/view.ts`": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963524
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794909786870
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794910046935
+      }
+    ],
+    "6.3 Implement `createSonarRenderer` in `src/sonar-renderer.ts`": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963625
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794910047737
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794910811372
+      }
+    ],
+    "6.4 Export the renderer API from `src/index.ts` with TSDoc": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963724
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794910812438
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794910994003
+      }
+    ],
+    "6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a \"hello echo\" example that parses a scene, probes it, and spatializes an emitter": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963830
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794911009475
+      },
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794969750633
+      }
+    ],
+    "6.6 Add the sonar renderer section to the manual check page": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908963958
+      },
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794911010151
+      }
+    ],
+    "6.7 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @echocore/core pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design on the manual check page (`pnpm --filter @echocore/core demo`)": [
+      {
+        "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794908964061
+      }
+    ],
+    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @echocore/core demo`) can be used for it.": [
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794969769186
+      },
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794970030037
+      }
+    ],
+    "5. Audio adapter": [
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794970030240
+      }
+    ],
+    "6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).": [
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794970031135
+      },
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794970116244
+      }
+    ],
+    "6. Sonar renderer and core README": [
+      {
+        "executionId": "813faaf2-6881-4681-aea5-65136444d699",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794970116428
+      }
     ]
   }
 }

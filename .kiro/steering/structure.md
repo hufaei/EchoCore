@@ -14,6 +14,7 @@ EchoCore/
 │   └── steering/        # project steering
 ├── packages/
 │   └── core/            # @echocore/core, the shared skeleton
+│       ├── demo/        # dev-only manual check page, not published
 │       ├── src/
 │       │   └── index.ts # the only public entry point
 │       └── test/

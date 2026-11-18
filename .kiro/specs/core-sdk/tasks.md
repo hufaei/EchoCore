@@ -79,7 +79,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.1, R10.2_
   - [x] 4.4 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 5. Audio adapter
+- [x] 5. Audio adapter
   - [x] 5.1 Write the audio helper tests
     - `test/audio-space.property.test.ts`: Property 14.
     - `test/voice-pool.test.ts`: the 17th sound steals the oldest one-shot, all loops refuses, a released slot is reused, `startLoop` with a playing id updates it.
@@ -94,28 +94,38 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R8.1 to R8.9_
   - [x] 5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule
     - _Requirements: R8.1, R10.1, R10.2_
-  - [ ] 5.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design
+  - [x] 5.5 Create the manual check page in `packages/core/demo/` with the audio section
+    - Add `vite` as a dev dependency of `@echocore/core`, locked by `pnpm-lock.yaml`. The core keeps zero runtime dependencies. Add the script `demo` = `vite demo`. The owner starts it with `pnpm --filter @echocore/core demo`; agents never start it.
+    - Create `demo/index.html` and `demo/main.ts`. `main.ts` imports the core only through `../src/index.ts`, never other `src/` modules.
+    - Add `demo` to `include` in `tsconfig.json` so `pnpm typecheck` covers it. `tsconfig.build.json` keeps including `src` only, and `files` stays `["dist"]`.
+    - Synthesize every sound in code into `AudioBuffer`s; no network access and no asset files. Create or resume the `AudioContext` only from a user gesture. Show a "headphones recommended" notice before audio starts. Every control is keyboard operable.
+    - Provide controls for each item of the design's Audio checklist: an east emitter and a 180-degree turn, an emitter behind one wall versus a clear path, twenty one-shots at once, sixteen loops plus one one-shot, and dispose.
+    - Do not change the public core API. If the public `AudioEngine` offers no way to tap its output for a level meter, the page says that the level item is checked with browser or OS tools.
+    - No automated tests; UI wiring is verified manually, per `testing.md`.
+    - _Requirements: R8.1 to R8.9_
+  - [x] 5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @echocore/core demo`) can be used for it.
 
-- [ ] 6. Sonar renderer and core README
-  - [ ] 6.1 Write the renderer helper tests
+- [x] 6. Sonar renderer and core README
+  - [x] 6.1 Write the renderer helper tests
     - `test/sonar-schedule.test.ts`: reveal time equals distance / speed, opacity stays in `[0, 1]`, pulse end time.
     - `test/view.test.ts`: ahead maps up, positive bearing maps right, the edge cue for bearing `PI / 2` is on the right border.
     - _Requirements: R9.2, R9.4, R9.5_
-  - [ ] 6.2 Implement `src/sonar-schedule.ts` and `src/view.ts`
+  - [x] 6.2 Implement `src/sonar-schedule.ts` and `src/view.ts`
     - _Requirements: R9.2, R9.4, R9.5_
-  - [ ] 6.3 Implement `createSonarRenderer` in `src/sonar-renderer.ts`
+  - [x] 6.3 Implement `createSonarRenderer` in `src/sonar-renderer.ts`
     - Rings, hit points, wall trails, direction cues, reduced motion, `requestAnimationFrame` lifecycle.
     - _Requirements: R9.1 to R9.7_
-  - [ ] 6.4 Export the renderer API from `src/index.ts` with TSDoc
+  - [x] 6.4 Export the renderer API from `src/index.ts` with TSDoc
     - _Requirements: R10.1, R10.2_
-  - [ ] 6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a "hello echo" example that parses a scene, probes it, and spatializes an emitter
+  - [x] 6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a "hello echo" example that parses a scene, probes it, and spatializes an emitter
     - _Requirements: R10.3_
-  - [ ] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @echocore/core pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design
+  - [x] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).
 
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each group's test task before its implementation tasks.
-- The graph lists only incomplete leaf tasks. Groups 1 to 4 and the leaf tasks of group 5 are done, and checkpoint tasks are left out because they gate a group rather than produce code.
+- The graph lists only incomplete leaf tasks. Groups 1 to 5 have no open leaf tasks, and checkpoint tasks are left out because they gate a group rather than produce code.
+- All leaf tasks are done.
 - Group 6 builds on the finished probing and spatial APIs and does not depend on group 5. Task 6.4 edits `src/index.ts`, which task 5.4 already changed, so it must keep the existing audio exports.
 - Task 6.5 runs last so the README describes the final exports.
 
@@ -124,11 +134,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
 ```json
 {
   "waves": [
-    { "id": 0, "tasks": ["6.1"] },
-    { "id": 1, "tasks": ["6.2"] },
-    { "id": 2, "tasks": ["6.3"] },
-    { "id": 3, "tasks": ["6.4"] },
-    { "id": 4, "tasks": ["6.5"] }
+    { "id": 0, "tasks": ["6.5"] }
   ]
 }
 ```
