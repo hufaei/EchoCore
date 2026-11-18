@@ -15,8 +15,8 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - `pnpm-workspace.yaml` with `packages/*` and `apps/*`.
     - `tsconfig.base.json`: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `module` and `moduleResolution` `NodeNext`, `target` `ES2022`, `lib` `["ES2022", "DOM"]`, `skipLibCheck`.
     - _Requirements: R1.1, R1.2, R1.3_
-  - [x] 1.2 Create the `@echocore/core` package
-    - `packages/core/package.json`: name `@echocore/core`, version `0.0.0`, `type: "module"`, `license: "MIT"`, `sideEffects: false`, `exports["."]` with `types` `./dist/index.d.ts` and `import` `./dist/index.js`, `files: ["dist"]`, `publishConfig.access: "public"`, `repository` pointing at `packages/core` of this repository.
+  - [x] 1.2 Create the `@jltnoorg/echocore` package
+    - `packages/core/package.json`: name `@jltnoorg/echocore`, version `0.0.0`, `type: "module"`, `license: "MIT"`, `sideEffects: false`, `exports["."]` with `types` `./dist/index.d.ts` and `import` `./dist/index.js`, `files: ["dist"]`, `publishConfig.access: "public"`, `repository` pointing at `packages/core` of this repository.
     - Scripts: `build` = `tsc -p tsconfig.build.json`, `typecheck` = `tsc --noEmit`, `test` = `vitest --run`.
     - Dev dependencies only: `typescript`, `vitest`, `fast-check`, at the latest stable versions, locked by `pnpm-lock.yaml`.
     - `tsconfig.json` (extends the base, includes `src` and `test`, `noEmit`) and `tsconfig.build.json` (includes `src` only, `rootDir` `src`, `outDir` `dist`, declarations on).
@@ -30,7 +30,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
   - [x] 1.4 Checkpoint: verify the workspace
     - `pnpm install`, `pnpm test`, and `pnpm typecheck` pass.
     - `pnpm build` emits `packages/core/dist/index.js` and `packages/core/dist/index.d.ts`.
-    - `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, and `LICENSE`.
+    - `pnpm --filter @jltnoorg/echocore pack --dry-run` lists only `dist/`, `package.json`, and `LICENSE`.
     - _Requirements: R1.6_
 
 - [x] 2. Scene model and parsing
@@ -95,7 +95,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
   - [x] 5.4 Export the audio API from `src/index.ts` with TSDoc stating the user-gesture rule
     - _Requirements: R8.1, R10.1, R10.2_
   - [x] 5.5 Create the manual check page in `packages/core/demo/` with the audio section
-    - Add `vite` as a dev dependency of `@echocore/core`, locked by `pnpm-lock.yaml`. The core keeps zero runtime dependencies. Add the script `demo` = `vite demo`. The owner starts it with `pnpm --filter @echocore/core demo`; agents never start it.
+    - Add `vite` as a dev dependency of `@jltnoorg/echocore`, locked by `pnpm-lock.yaml`. The core keeps zero runtime dependencies. Add the script `demo` = `vite demo`. The owner starts it with `pnpm --filter @jltnoorg/echocore demo`; agents never start it.
     - Create `demo/index.html` and `demo/main.ts`. `main.ts` imports the core only through `../src/index.ts`, never other `src/` modules.
     - Add `demo` to `include` in `tsconfig.json` so `pnpm typecheck` covers it. `tsconfig.build.json` keeps including `src` only, and `files` stays `["dist"]`.
     - Synthesize every sound in code into `AudioBuffer`s; no network access and no asset files. Create or resume the `AudioContext` only from a user gesture. Show a "headphones recommended" notice before audio starts. Every control is keyboard operable.
@@ -103,7 +103,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - Do not change the public core API. If the public `AudioEngine` offers no way to tap its output for a level meter, the page says that the level item is checked with browser or OS tools.
     - No automated tests; UI wiring is verified manually, per `testing.md`.
     - _Requirements: R8.1 to R8.9_
-  - [x] 5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @echocore/core demo`) can be used for it.
+  - [x] 5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @jltnoorg/echocore demo`) can be used for it.
 
 - [x] 6. Sonar renderer and core README
   - [x] 6.1 Write the renderer helper tests
@@ -119,7 +119,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.1, R10.2_
   - [x] 6.5 Write `packages/core/README.md` with install, concepts, the coordinate convention, and a "hello echo" example that parses a scene, probes it, and spatializes an emitter
     - _Requirements: R10.3_
-  - [x] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).
+  - [x] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @jltnoorg/echocore pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).
 
 - [x] 7. Core hardening after the whole-SDK review
   - [x] 7.1 Probe and occlusion: tests first, then the tolerance and origin fixes
@@ -142,12 +142,12 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - Implement: the default `pulseSpeed`; `trailPairs` in `sonar-schedule.ts` used by the renderer; `pulse` validation; `dispose` clears the canvas; `stop` TSDoc (the last frame stays visible); the renderer uses the shared listener check; export `worldToScreen`, `revealTime`, `hitOpacity`, and `ScreenPoint` from `src/index.ts` with public-quality TSDoc stating units and preconditions.
     - _Requirements: R9, R10.1, R10.2_
   - [x] 7.5 Packaging and CI
-    - `prepack` runs the build; the build clears `dist` first with a cross-platform command; top-level `types`; `./package.json` in `exports`; CI runs `pnpm build` and `pnpm --filter @echocore/core pack --dry-run` after typecheck and test.
+    - `prepack` runs the build; the build clears `dist` first with a cross-platform command; top-level `types`; `./package.json` in `exports`; CI runs `pnpm build` and `pnpm --filter @jltnoorg/echocore pack --dry-run` after typecheck and test.
     - _Requirements: R1.5, R1.6, R1.8_
   - [x] 7.6 Docs in sync
     - Root `README.md` status line; `packages/core/README.md` for the new exports, the echo-synced `pulseSpeed`, direct-sound `delaySeconds: 0`, `setListener` and `setView` taking the same listener, `DirectionCue.bearing` equal to `SpatialCue.bearing`, and the narrowed `parseScene` contract; mark the API sketch in `docs/product-brief.md` as superseded by the `core-sdk` design. Use the `jl-doc-steward` skill.
     - _Requirements: R10.3_
-  - [x] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
+  - [x] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @jltnoorg/echocore pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
 
 ## Notes
 

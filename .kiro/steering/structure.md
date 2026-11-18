@@ -13,14 +13,14 @@ EchoCore/
 │   ├── specs/           # one directory per spec
 │   └── steering/        # project steering
 ├── packages/
-│   └── core/            # @echocore/core, the shared skeleton
+│   └── core/            # @jltnoorg/echocore, the shared skeleton
 │       ├── demo/        # dev-only manual check page, not published
 │       ├── src/
 │       │   └── index.ts # the only public entry point
 │       └── test/
 ├── apps/
-│   ├── sonar-sight/     # @echocore/sonar-sight
-│   └── echo-crypt/      # @echocore/echo-crypt
+│   ├── sonar-sight/     # sonar-sight (private, unpublished)
+│   └── echo-crypt/      # echo-crypt (private, unpublished)
 ├── docs/                # architecture notes and ADRs
 ├── licenses/            # third-party license copies
 ├── README.md
@@ -30,7 +30,7 @@ EchoCore/
 
 ## Boundaries
 
-- Apps import the core only through `@echocore/core` (the exports of `src/index.ts`). No deep imports into `packages/core/src/**`.
+- Apps import the core only through `@jltnoorg/echocore` (the exports of `src/index.ts`). No deep imports into `packages/core/src/**`.
 - The core never imports from an app. Apps never import from each other.
 - Logic both apps need moves into the core only after it is expressed in the wall / emitter / listener vocabulary. Otherwise it stays in each app.
 - Workspace globs are `packages/*` and `apps/*` only.

@@ -26,4 +26,4 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm --filter @echocore/core pack --dry-run
+      - run: pnpm --filter @jltnoorg/echocore pack --dry-run

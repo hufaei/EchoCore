@@ -2,7 +2,7 @@
 
 ## Introduction
 
-`@echocore/core` is the shared skeleton of EchoCore: a zero-dependency TypeScript SDK that models walls, emitters, and listeners in a 2D scene, probes the scene with rays, maps geometry to stylized spatial-audio cues, drives Web Audio HRTF voices, and draws sonar pulses on a canvas. Both apps (SonarSight and EchoCrypt) and the separate `echocore-map-scout` Crew App build on it.
+`@jltnoorg/echocore` is the shared skeleton of EchoCore: a zero-dependency TypeScript SDK that models walls, emitters, and listeners in a 2D scene, probes the scene with rays, maps geometry to stylized spatial-audio cues, drives Web Audio HRTF voices, and draws sonar pulses on a canvas. Both apps (SonarSight and EchoCrypt) and the separate `echocore-map-scout` Crew App build on it.
 
 Inputs to this spec:
 
@@ -10,7 +10,7 @@ Inputs to this spec:
 - Correctness properties: [concept review, F5](../../../docs/concept-review.md#f5-the-invariants-need-sharper-wording-to-be-worth-testing) and `.kiro/steering/core-sdk.md`.
 - Decisions: [ADR-0001](../../../docs/adr/0001-stylized-acoustics-on-true-geometry.md) (true geometry, stylized sound) and [ADR-0003](../../../docs/adr/0003-publish-core-to-npm.md) (publishable package).
 
-Requirements use EARS wording. "THE core" means the `@echocore/core` package.
+Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package.
 
 ## Glossary
 
@@ -48,7 +48,7 @@ Requirements use EARS wording. "THE core" means the `@echocore/core` package.
 5. THE core `package.json` SHALL declare `exports` with types (including an `./package.json` entry), a top-level `types` field, a `files` allowlist, `license: "MIT"`, `sideEffects: false`, a semantic version, public publish access, and a `prepack` script that runs the build, and SHALL NOT reference workspace-only paths.
 6. WHEN the core is built, THE build SHALL first clear `dist/` with a cross-platform command, SHALL then emit JavaScript and declaration files into `dist/`, and the packed package SHALL contain only `dist/`, `package.json`, `LICENSE`, and `README.md`.
 7. THE core tests SHALL run under Vitest in Node without a browser, and property tests SHALL use fast-check.
-8. WHEN a pull request is opened or updated, THE CI workflow SHALL run `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @echocore/core pack --dry-run`.
+8. WHEN a pull request is opened or updated, THE CI workflow SHALL run `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @jltnoorg/echocore pack --dry-run`.
 
 ### R2. Scene model and coordinate convention
 

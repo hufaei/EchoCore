@@ -2,7 +2,7 @@
 
 ## Overview
 
-`@echocore/core` is split into a pure layer and two thin adapters, as `structure.md` requires.
+`@jltnoorg/echocore` is split into a pure layer and two thin adapters, as `structure.md` requires.
 
 - **Pure modules** (angles, scene model, scene format, geometry, probing, occlusion, spatial mapping, voice pool, audio coordinate mapping, sonar schedule, view transform) use no DOM or Web Audio types and run in Node under Vitest.
 - **Adapters** (`audio-engine.ts`, `sonar-renderer.ts`) translate pure results into browser calls. They contain no math beyond unit conversion.
@@ -670,7 +670,7 @@ _Requirements: R8.4, R7.5_
 
 Browser behavior is checked by hand, per `testing.md`, in the latest Chrome, Edge, and Firefox.
 
-The Audio checklist can be run on the manual check page in `packages/core/demo/`, which the owner starts with `pnpm --filter @echocore/core demo`. The page is dev-only and never published. It imports the core only through `src/index.ts`, synthesizes its sounds, and starts audio only from a user gesture. Both checklists are run during the EchoCrypt integration, where the Canvas checklist uses the app's renderer.
+The Audio checklist can be run on the manual check page in `packages/core/demo/`, which the owner starts with `pnpm --filter @jltnoorg/echocore demo`. The page is dev-only and never published. It imports the core only through `src/index.ts`, synthesizes its sounds, and starts audio only from a user gesture. Both checklists are run during the EchoCrypt integration, where the Canvas checklist uses the app's renderer.
 
 ### Audio
 
@@ -702,7 +702,7 @@ The Audio checklist can be run on the manual check page in `packages/core/demo/`
 
 | Requirement | Covered by |
 | --- | --- |
-| R1 | CI on every pull request: `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @echocore/core pack --dry-run`; review of `package.json` (`exports`, top-level `types`, `files`, `prepack`) |
+| R1 | CI on every pull request: `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @jltnoorg/echocore pack --dry-run`; review of `package.json` (`exports`, top-level `types`, `files`, `prepack`) |
 | R2 | Property 1; Property 12; Property 13; type definitions; review of vocabulary |
 | R3 | Properties 2 and 3; scene format example tests |
 | R4 | Property 2 |

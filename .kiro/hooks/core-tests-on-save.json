@@ -4,11 +4,11 @@
     {
       "name": "Run core tests on core source save",
       "trigger": "PostFileSave",
-      "description": "When a file under packages/core/src/ is saved, run only the @echocore/core tests (vitest --run).",
+      "description": "When a file under packages/core/src/ is saved, run only the @jltnoorg/echocore tests (vitest --run).",
       "matcher": "packages[\\\\/]core[\\\\/]src[\\\\/]",
       "action": {
         "type": "command",
-        "command": "pnpm --filter @echocore/core test",
+        "command": "pnpm --filter @jltnoorg/echocore test",
         "timeout": 120
       }
     }

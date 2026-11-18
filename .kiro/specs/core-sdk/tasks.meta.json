@@ -161,7 +161,7 @@
         "timestamp": 1794909385064
       }
     ],
-    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design on the manual check page (`pnpm --filter @echocore/core demo`)": [
+    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the owner runs the audio manual checklist in the design on the manual check page (`pnpm --filter @jltnoorg/echocore demo`)": [
       {
         "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
@@ -265,14 +265,14 @@
         "timestamp": 1794911010151
       }
     ],
-    "6.7 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @echocore/core pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design on the manual check page (`pnpm --filter @echocore/core demo`)": [
+    "6.7 Checkpoint: `pnpm typecheck` and `pnpm test` pass, `pnpm --filter @jltnoorg/echocore pack --dry-run` includes the README, and the owner runs the canvas manual checklist in the design on the manual check page (`pnpm --filter @jltnoorg/echocore demo`)": [
       {
         "executionId": "cc26e487-48cc-4268-93cc-640d52466a57",
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
         "timestamp": 1794908964061
       }
     ],
-    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @echocore/core demo`) can be used for it.": [
+    "5.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass. The audio manual checklist in the design is deferred to the EchoCrypt integration (owner decision); the manual check page (`pnpm --filter @jltnoorg/echocore demo`) can be used for it.": [
       {
         "executionId": "813faaf2-6881-4681-aea5-65136444d699",
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
@@ -291,7 +291,7 @@
         "timestamp": 1794970030240
       }
     ],
-    "6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).": [
+    "6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @jltnoorg/echocore pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).": [
       {
         "executionId": "813faaf2-6881-4681-aea5-65136444d699",
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
@@ -412,7 +412,7 @@
         "timestamp": 1794983372284
       }
     ],
-    "7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues": [
+    "7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @jltnoorg/echocore pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues": [
       {
         "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
