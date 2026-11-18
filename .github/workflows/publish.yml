@@ -1,0 +1,53 @@
+name: Publish core
+
+# Pushing a tag `core-v<version>` publishes @jltnoorg/echocore. See docs/releasing.md.
+on:
+  push:
+    tags: ['core-v*']
+
+permissions:
+  contents: read
+  # OIDC token for npm trusted publishing; no npm token is stored in the repository.
+  id-token: write
+
+# Never run two releases at once, and never cancel one halfway.
+concurrency:
+  group: publish-core
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The owner can protect this environment with required reviewers. Its name must match the
+    # environment set in the npm trusted publisher configuration.
+    environment: npm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      # Node 24 bundles npm 11, which trusted publishing needs (npm >= 11.5.1, Node >= 22.14.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Check that the tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          expected="${TAG#core-v}"
+          actual="$(node -p "require('./packages/core/package.json').version")"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::Tag $TAG asks for version $expected, but packages/core/package.json has $actual."
+            exit 1
+          fi
+      - name: Publish to npm
+        working-directory: packages/core
+        # prepack rebuilds dist. Provenance is attached automatically with trusted publishing.
+        run: npm publish --access public
