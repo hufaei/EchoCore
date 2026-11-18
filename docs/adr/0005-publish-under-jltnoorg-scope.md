@@ -6,11 +6,11 @@
 
 ## Context
 
-ADR-0003 decided to publish the core to npm under an `@echocore` scope that the owner would set up. The package is still unpublished at version `0.0.0`, so a rename costs no consumers. The owner already has the `jltnoorg` npm scope with two-factor authentication enabled and prefers not to create and maintain a separate `echocore` organization. The two apps in this repository are private and are never published.
+ADR-0003 decided to publish the core to npm under an `@echocore` scope that the owner would set up. The package is still unpublished at version `0.0.0`, so a rename costs no consumers. The owner already has the `jltnoorg` npm scope with two-factor authentication enabled and prefers not to create and maintain a separate `echocore` organization. The two planned apps in this repository will be private and never published.
 
 ## Decision
 
-The core is published as `@jltnoorg/echocore`. The apps are named `echo-crypt` and `sonar-sight` without a scope, stay `private`, and depend on the core through the workspace. The rest of ADR-0003 (publish to the public registry; the Crew App and third-party apps depend on the published package) still holds.
+The core is published as `@jltnoorg/echocore`. The apps are named `echo-crypt` and `sonar-sight` without a scope, are `private`, and depend on the core through the workspace. The rest of ADR-0003 (publish to the public registry; the Crew App and third-party apps depend on the published package) still holds.
 
 ## Alternatives Considered
 
@@ -27,11 +27,11 @@ The core is published as `@jltnoorg/echocore`. The apps are named `echo-crypt` a
 ## Consequences
 
 ### Positive
-- Publishing needs no new npm setup beyond the trusted publisher.
+- Publishing needs no new npm account or organization.
 
 ### Negative
 - The install command, docs, and filters change to `@jltnoorg/echocore`.
-- The package name no longer matches the project's npm scope, because there is none.
+- The scope is the owner's personal scope, not a project organization.
 
 ### Risks
 - `echocore-map-scout` and any early reader of the docs must use the new name. Mitigation: the core README and the `core-sdk` spec name only `@jltnoorg/echocore`; ADR-0003 points here.

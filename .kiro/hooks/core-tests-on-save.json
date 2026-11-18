@@ -8,7 +8,7 @@
       "matcher": "packages[\\\\/]core[\\\\/]src[\\\\/]",
       "action": {
         "type": "command",
-        "command": "pnpm --filter @jltnoorg/echocore test",
+        "command": "pnpm --filter @jltnoorg/echocore --fail-if-no-match test",
         "timeout": 120
       }
     }
