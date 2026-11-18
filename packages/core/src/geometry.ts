@@ -9,7 +9,8 @@ import type { Listener, Vec2 } from './scene.js';
  * A ray is parallel to a wall when `|cross(D, E)| <= PARALLEL_TOLERANCE * |E|`, with the design's
  * `PARALLEL_TOLERANCE` (`1e-6`) as a bound on `|sin|` of the angle between them. Stored squared
  * here. Together with the endpoint slack it keeps hit points within `1e-6` m
- * of the wall for walls up to the bounds diagonal (about 1414 m).
+ * of the wall for walls up to the bounds diagonal (about 1414 m) and for hits up to about 2000 m
+ * along the ray (the error grows with distance along the ray).
  */
 const PARALLEL_TOLERANCE_SQUARED = 1e-6 ** 2;
 /** Slack past each wall end, in meters (not in `u`), so that wall endpoints count as hits. */

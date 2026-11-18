@@ -320,21 +320,38 @@ const onWallAndCornerCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> => {
     );
 };
 
-// A grazing ray: it crosses a wall of the scene at a point `c` on the wall, `t` meters from its
-// origin, with `|sin|` of the angle between ray and wall just above the 1e-6 parallel threshold.
-// The origin is `c - t * D`, so it may lie outside the bounds.
+// Where a grazing ray crosses the line of `wall`, as `s` in `a + s * (b - a)`: anywhere along the
+// wall, exactly at an end, or up to 1e-9 m (the endpoint slack) past an end. Two thirds of the
+// cases land at the ends, where an error in `t` moves the hit point off the segment instead of along it.
+const crossingOn = ({ a, b }: Wall): fc.Arbitrary<number> => {
+  const sPerNanometer = 1e-9 / Math.hypot(b.x - a.x, b.y - a.y);
+  return fc.oneof(
+    unitInterval,
+    fc.constantFrom(0, 1),
+    fc
+      .tuple(fc.boolean(), fc.integer({ min: 1, max: 10 }))
+      .map(([pastB, k]) => (pastB ? 1 + (k / 10) * sPerNanometer : -(k / 10) * sPerNanometer)),
+  );
+};
+
+// A grazing ray: it crosses the line of a wall of the scene at `c` (see `crossingOn`), `t` meters
+// from its origin, with `|sin|` of the angle between ray and wall just above the 1e-6 parallel
+// threshold. The origin is `c - t * D`, so it may lie outside the bounds.
 const grazingCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> =>
   fc
-    .record(
-      {
-        wall: fc.constantFrom(...scene.walls),
-        s: unitInterval,
-        sin: finiteIn(1e-6 * (1 + 1e-6), 2e-6),
-        side: fc.constantFrom(-1, 1),
-        reverse: fc.boolean(),
-        t: finiteIn(1, 1500),
-      },
-      plain,
+    .constantFrom(...scene.walls)
+    .chain((wall) =>
+      fc.record(
+        {
+          wall: fc.constant(wall),
+          s: crossingOn(wall),
+          sin: finiteIn(1e-6 * (1 + 1e-6), 2e-6),
+          side: fc.constantFrom(-1, 1),
+          reverse: fc.boolean(),
+          t: finiteIn(1, 1500),
+        },
+        plain,
+      ),
     )
     .chain(({ wall: { a, b }, s, sin, side, reverse, t }) => {
       const heading = withoutNegativeZero(Math.atan2(b.y - a.y, b.x - a.x) + (reverse ? Math.PI : 0) + side * Math.asin(sin));
@@ -377,7 +394,8 @@ const pastLongWallEndCaseArb = (scene: Scene): fc.Arbitrary<ProbeCase> => {
  * walls, closed boxes, short walls (`[0.001, 0.01]` m) near the far corner of the bounds, long
  * walls up to the bounds diagonal, origins on a wall (exact endpoints and interpolated points),
  * single rays aimed exactly at wall endpoints and shared corners, grazing rays (`|sin|` just
- * above `1e-6`), and rays aimed just past the ends of long walls. Scenes are valid: walls inside
+ * above `1e-6`, often crossing at a wall end or up to `1e-9` m past it), and rays aimed just past
+ * the ends of long walls. Scenes are valid: walls inside
  * bounds, at least `SCENE_LIMITS.minWallLength` long, unique ids, no `-0`. Origins may lie off
  * the bounds (interpolated on-wall points by a rounding error, grazing-ray origins by up to
  * 1500 m); `probe` accepts any finite origin.

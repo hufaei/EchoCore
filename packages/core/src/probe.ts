@@ -21,7 +21,7 @@ export interface ProbeOptions {
 export interface RayHit {
   /** Id of the wall that was hit. */
   readonly wallId: string;
-  /** Hit point, in meters. Within `1e-6` m of the wall segment. */
+  /** Hit point, in meters. Within `1e-6` m of the wall segment, for hits up to about 2000 m along the ray. */
   readonly point: Vec2;
   /** Path length from the probe origin to this hit, in meters, in `[0, maxDistance]`. */
   readonly distance: number;
@@ -72,7 +72,8 @@ export interface ProbeResult {
  * still hit it later, for example after a reflection. A ray within `1e-6` of parallel to a wall
  * (`|sin|` of the angle between them) does not hit it, and wall endpoints count as hits. Every
  * hit point is within `1e-6` m of its wall segment, for walls up to the longest a valid scene
- * allows (about 1414 m, the bounds diagonal).
+ * allows (about 1414 m, the bounds diagonal) and for hits up to about 2000 m along the ray (the
+ * error grows with distance along the ray).
  *
  * @param scene - Walls to probe. The origin need not lie inside the bounds.
  * @param origin - Ray origin, in meters. Must be finite.

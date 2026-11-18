@@ -156,6 +156,27 @@ describe('review counterexamples on a long wall', () => {
     const ray = onlyRay(scene, origin, { rayCount: 1, maxDistance: 2000, fan: { heading, spread: 1 } });
     expect(ray.hit).toBeNull();
   });
+
+  test('a ray with |sin| = 2e-6 against the wall, crossing its interior after 1463 m, hits it', () => {
+    // Twice the 1e-6 parallel threshold: a threshold raised to 1e-5 would drop this hit.
+    const heading = Math.PI / 4 + Math.asin(2e-6);
+    const t = 1463;
+    const origin = { x: 500 - t * Math.cos(heading), y: 500 - t * Math.sin(heading) };
+    const hit = hitOf(onlyRay(scene, origin, { rayCount: 1, maxDistance: 2000, fan: { heading, spread: 1 } }));
+    expect(hit.wallId).toBe('long');
+    expect(hit.distance).toBeCloseTo(t, 5);
+    expect(distanceToSegment(hit.point, long.a, long.b)).toBeLessThanOrEqual(1e-6);
+  });
+
+  test('a ray with |sin| = 5e-7 against the wall, crossing its interior after 1463 m, is treated as parallel', () => {
+    // Half the 1e-6 parallel threshold: a threshold lowered to 1e-8 hits the wall here. The
+    // generated grazing rays stay above 1e-6, where such a change makes no difference.
+    const heading = Math.PI / 4 + Math.asin(5e-7);
+    const t = 1463;
+    const origin = { x: 500 - t * Math.cos(heading), y: 500 - t * Math.sin(heading) };
+    const ray = onlyRay(scene, origin, { rayCount: 1, maxDistance: 2000, fan: { heading, spread: 1 } });
+    expect(ray.hit).toBeNull();
+  });
 });
 
 test('a hit exactly at the end of the path reports a distance within maxDistance', () => {

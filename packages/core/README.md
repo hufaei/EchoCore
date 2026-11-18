@@ -99,7 +99,8 @@ startButton.addEventListener('click', () => {
   engine ??= createAudioEngine(); // { maxVoices: 16, masterGain: 0.8 } by default
   engine.setListener(listener);
   const cue = spatialize(listener, emitter.position, wallsBetween(scene, listener.position, emitter.position));
-  engine.playOneShot(buffer, emitter.position, cue); // buffer: an AudioBuffer your app decoded or synthesized
+  // A direct sound, so no echo delay. buffer: an AudioBuffer your app decoded or synthesized.
+  engine.playOneShot(buffer, emitter.position, { ...cue, delaySeconds: 0 });
 });
 
 // Stops every source, disconnects every node, and closes the context it created.
