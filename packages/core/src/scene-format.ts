@@ -46,7 +46,10 @@ type Errors = SceneError[];
 /**
  * Validates untrusted, already-parsed JSON as a scene.
  *
- * Collects up to `SCENE_LIMITS.maxErrors` errors in one pass and never throws for bad data.
+ * Collects up to `SCENE_LIMITS.maxErrors` errors in one pass. Never throws for JSON data, meaning any
+ * value `JSON.parse` can produce; accessors, proxies, and other non-JSON objects are outside this contract.
+ * Only own enumerable keys are read. Keys that do not match `/^[A-Za-z_$][\w$]*$/` appear in bracket form,
+ * quoted and shortened to 20 characters like string values in messages, for example `walls[0]["b.x"]`.
  * Reading and size-limiting the file is the caller's job (refuse files above 5 MB before `JSON.parse`).
  *
  * @param input - The value returned by `JSON.parse`. Never trusted.
@@ -134,14 +137,18 @@ function report(errors: Errors, path: string, message: string): undefined {
   return undefined;
 }
 
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
 function join(path: string, key: string | number): string {
   if (typeof key === 'number') return `${path}[${key}]`;
+  // Bracket form keeps a key such as "b.x" from reading as a nested path.
+  if (!IDENTIFIER.test(key)) return `${path}[${describe(key)}]`;
   return path === '' ? key : `${path}.${key}`;
 }
 
-/** Reads an own property only, so inherited values never count as input. */
+/** Reads an own enumerable property only, matching the keys `Object.keys` checks. */
 function own(obj: Json, key: string): unknown {
-  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+  return Object.prototype.propertyIsEnumerable.call(obj, key) ? obj[key] : undefined;
 }
 
 function describe(value: unknown): string {

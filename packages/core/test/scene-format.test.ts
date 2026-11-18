@@ -66,6 +66,8 @@ test('the product brief sample parses to the expected scene', () => {
 describe('error messages are readable sentences that name the field', () => {
   test.each([
     { name: 'unsupported version', change: (d: Doc) => void (d.version = 2), path: 'version', mentions: [/\b2\b/, /this build reads version 1/] },
+    // The design fixes this wording, so the whole message is asserted.
+    { name: 'missing version', change: (d: Doc) => void delete d.version, path: 'version', mentions: [/^version is missing; this build reads version 1$/] },
     { name: 'out-of-range coordinate', change: (d: Doc) => void (d.walls[0].b.x = 41), path: 'walls[0].b.x', mentions: [/\bx\b/, /\b0\b/, /\b40\b/] },
     { name: 'degenerate wall', change: (d: Doc) => void (d.walls[0].b = { x: 0, y: 0 }), path: 'walls[0]', mentions: [/degenerate wall/] },
     { name: 'unknown key', change: (d: Doc) => void (d.colour = 'red'), path: 'colour', mentions: [/unknown key/] },
@@ -237,14 +239,34 @@ describe('a __proto__ key from JSON.parse is an unknown key', () => {
   });
 });
 
-test('an unknown key is reported at its full path but quoted and shortened in the message', () => {
+test('a long non-identifier unknown key is quoted and shortened in both the path and the message', () => {
   // The newline and quote sit inside the first 20 code units, so shortening alone cannot remove them.
   const prefix = 'a\n"b';
   const key = prefix + 'k'.repeat(5000 - prefix.length);
-  const { message } = errorAt(sample((d) => void (d[key] = 1)), key);
+  const { message } = errorAt(sample((d) => void (d[key] = 1)), '["a\\n\\"b' + 'k'.repeat(16) + '..."]');
   expect(message).toMatch(/unknown key/);
   expect(message).not.toContain('\n');
   expect(message.length).toBeLessThan(200);
+});
+
+// Identifier keys keep dot form; any other key is bracketed, so it cannot collide with a real path.
+test.each([
+  { name: 'a dotted key on a wall', change: (d: Doc) => void (d.walls[0]['b.x'] = 1), path: 'walls[0]["b.x"]' },
+  { name: 'a key with a space on the root', change: (d: Doc) => void (d['a b'] = 1), path: '["a b"]' },
+  { name: 'an empty key on the root', change: (d: Doc) => void (d[''] = 1), path: '[""]' },
+  { name: 'a key starting with a digit', change: (d: Doc) => void (d.start['0'] = 1), path: 'start["0"]' },
+  { name: 'an identifier key with $', change: (d: Doc) => void (d.emitters[0].position.$ref = 1), path: 'emitters[0].position.$ref' },
+])('unknown key path: $name', ({ change, path }) => {
+  // Exactly one error: the bracketed key must not also be read as the nested value it resembles.
+  expect(pathsOf(sample(change))).toStrictEqual([path]);
+});
+
+test('a non-enumerable own key is not read', () => {
+  const input = sample((d) => {
+    delete d.format;
+    Object.defineProperty(d, 'format', { value: 'echocore-scene', enumerable: false });
+  });
+  expect(pathsOf(input)).toStrictEqual(['format']);
 });
 
 test('the parsed scene shares no objects or arrays with the input', () => {
