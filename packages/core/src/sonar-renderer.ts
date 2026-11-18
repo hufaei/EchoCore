@@ -6,17 +6,33 @@
  *
  * @packageDocumentation
  */
-import { assertFinitePoint } from './geometry.js';
+import { assertFinitePoint, assertListener } from './geometry.js';
 import type { ProbeResult, RayHit } from './probe.js';
 import type { Listener, Vec2 } from './scene.js';
-import { hitOpacity, pulseEndTime, raysCloseCircle, revealTime, ringOpacity, ringRadius } from './sonar-schedule.js';
+import {
+  hitOpacity,
+  pulseEndTime,
+  raysCloseCircle,
+  revealTime,
+  ringOpacity,
+  ringRadius,
+  trailPairs,
+} from './sonar-schedule.js';
+import { DEFAULT_TUNING } from './spatial.js';
 import { edgeCueAngle, edgeCuePoint, worldToScreen } from './view.js';
 
 /** Options for {@link createSonarRenderer}. */
 export interface SonarRendererOptions {
   /** Drawing scale, in pixels per meter, finite and `> 0`. Default 20. */
   readonly pixelsPerMeter?: number;
-  /** Ring growth speed, in meters per second, finite and `> 0`. Default 12. */
+  /**
+   * Ring growth speed, in meters per second, finite and `> 0`.
+   * Default `1 / DEFAULT_TUNING.delayPerMeter` (about 33.3), so a hit at distance `d` is revealed
+   * after `d * delayPerMeter` seconds, in step with the echo delay `spatialize` gives it.
+   * With a custom tuning, pass `1 / tuning.delayPerMeter` to stay in step. Echo delay is capped at
+   * `maxDelaySeconds` and the reveal is not, so hits beyond `maxDelaySeconds / delayPerMeter`
+   * meters (40 m by default) are revealed after their echoes.
+   */
   readonly pulseSpeed?: number;
   /** Time a revealed hit stays at full opacity, in seconds, finite and `>= 0`. Default 0.3. */
   readonly holdSeconds?: number;
@@ -59,6 +75,9 @@ export interface SonarRenderer {
    * Each first hit appears when the ring reaches it and then fades; bounced segments are not drawn.
    * The pulse is dropped once its farthest first hit has faded. When no ray hit a wall, the
    * pulse lasts until the ring has passed the canvas half-diagonal, measured when the pulse starts.
+   *
+   * @throws RangeError when `result.origin` is not finite or a first hit's `distance` is not a
+   *   finite number `>= 0` meters; no pulse is added then.
    */
   pulse(result: ProbeResult): void;
   /**
@@ -70,9 +89,12 @@ export interface SonarRenderer {
   setDirectionCues(cues: readonly DirectionCue[]): void;
   /** Draws on every animation frame until {@link SonarRenderer.stop}. A second call while running does nothing. */
   start(): void;
-  /** Cancels the pending animation frame. Pulses and cues are kept. */
+  /**
+   * Cancels the pending animation frame. The last drawn frame stays visible on the canvas, and
+   * pulses and cues are kept.
+   */
   stop(): void;
-  /** Stops and clears every pulse and cue. Later calls to any method do nothing. */
+  /** Stops, clears every pulse and cue, and clears the canvas. Later calls to any method do nothing. */
   dispose(): void;
 }
 
@@ -85,8 +107,8 @@ interface Pulse {
   readonly origin: Vec2;
   /** First hit of each ray, in ray order. */
   readonly hits: readonly (RayHit | null)[];
-  /** Whether the last and first rays are neighbours. */
-  readonly closed: boolean;
+  /** Hit index pairs joined by a wall trail, from `trailPairs`; both hits are non-null. */
+  readonly trails: readonly [number, number][];
 }
 
 /** Line widths and the dot radius, in pixels. */
@@ -125,7 +147,13 @@ function prefersReducedMotion(): boolean {
  * @throws Error when the canvas has no 2D context.
  */
 export function createSonarRenderer(canvas: HTMLCanvasElement, options: SonarRendererOptions = {}): SonarRenderer {
-  const { pixelsPerMeter = 20, pulseSpeed = 12, holdSeconds = 0.3, fadeSeconds = 1.2, color = '#00e5ff' } = options;
+  const {
+    pixelsPerMeter = 20,
+    pulseSpeed = 1 / DEFAULT_TUNING.delayPerMeter,
+    holdSeconds = 0.3,
+    fadeSeconds = 1.2,
+    color = '#00e5ff',
+  } = options;
   assertPositive(pixelsPerMeter, 'pixelsPerMeter');
   assertPositive(pulseSpeed, 'pulseSpeed');
   assertNonNegative(holdSeconds, 'holdSeconds');
@@ -164,55 +192,33 @@ export function createSonarRenderer(canvas: HTMLCanvasElement, options: SonarRen
       }
     }
 
-    // One pass: each hit is placed once and joined to the previous ray's hit on the same wall.
-    ctx.lineWidth = TRAIL_WIDTH;
-    let firstHit: RayHit | null = null;
-    let firstX = 0;
-    let firstY = 0;
-    let firstOpacity = 0;
-    let prevHit: RayHit | null = null;
-    let prevX = 0;
-    let prevY = 0;
-    let prevOpacity = 0;
-    for (let i = 0; i < p.hits.length; i++) {
-      const hit = p.hits[i]!;
-      if (hit === null) {
-        prevHit = null;
-        continue;
-      }
-      const opacity = hitOpacity(t, revealTime(p.t0, hit.distance, pulseSpeed), holdSeconds, fade);
-      const s = worldToScreen(listener, hit.point, w, h, pixelsPerMeter);
-      if (opacity > 0) {
-        ctx.globalAlpha = opacity;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, DOT_RADIUS, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-      if (prevHit !== null && prevHit.wallId === hit.wallId) line(prevX, prevY, s.x, s.y, Math.min(prevOpacity, opacity));
-      if (i === 0) {
-        firstHit = hit;
-        firstX = s.x;
-        firstY = s.y;
-        firstOpacity = opacity;
-      }
-      prevHit = hit;
-      prevX = s.x;
-      prevY = s.y;
-      prevOpacity = opacity;
-    }
-    // `prevHit` is now the last ray's hit, or null when the last ray missed.
-    if (p.closed && firstHit !== null && prevHit !== null && firstHit.wallId === prevHit.wallId) {
-      line(prevX, prevY, firstX, firstY, Math.min(prevOpacity, firstOpacity));
-    }
-  }
+    const opacityOf = (hit: RayHit) => hitOpacity(t, revealTime(p.t0, hit.distance, pulseSpeed), holdSeconds, fade);
 
-  function line(x0: number, y0: number, x1: number, y1: number, alpha: number): void {
-    if (alpha <= 0) return;
-    ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
+    for (const hit of p.hits) {
+      if (hit === null) continue;
+      const opacity = opacityOf(hit);
+      if (opacity <= 0) continue;
+      const s = worldToScreen(listener, hit.point, w, h, pixelsPerMeter);
+      ctx.globalAlpha = opacity;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, DOT_RADIUS, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+
+    ctx.lineWidth = TRAIL_WIDTH;
+    for (const [i, j] of p.trails) {
+      const a = p.hits[i]!;
+      const b = p.hits[j]!;
+      const alpha = Math.min(opacityOf(a), opacityOf(b));
+      if (alpha <= 0) continue;
+      const sa = worldToScreen(listener, a.point, w, h, pixelsPerMeter);
+      const sb = worldToScreen(listener, b.point, w, h, pixelsPerMeter);
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(sa.x, sa.y);
+      ctx.lineTo(sb.x, sb.y);
+      ctx.stroke();
+    }
   }
 
   function drawCues(w: number, h: number): void {
@@ -261,15 +267,18 @@ export function createSonarRenderer(canvas: HTMLCanvasElement, options: SonarRen
   return {
     setView(listener) {
       if (disposed) return;
-      assertFinitePoint(listener.position, 'listener.position');
-      if (!Number.isFinite(listener.heading)) {
-        throw new RangeError(`listener.heading must be a finite angle in radians, got ${listener.heading}`);
-      }
+      assertListener(listener);
       view = { position: { x: listener.position.x, y: listener.position.y }, heading: listener.heading };
     },
 
     pulse(result) {
       if (disposed) return;
+      assertFinitePoint(result.origin, 'result.origin');
+      result.rays.forEach(({ hit }, i) => {
+        if (hit !== null && !(Number.isFinite(hit.distance) && hit.distance >= 0)) {
+          throw new RangeError(`result.rays[${i}].hit.distance must be a finite number >= 0 meters, got ${hit.distance}`);
+        }
+      });
       const t0 = performance.now() / 1000;
       prune(t0);
       const hits = result.rays.map((ray) => ray.hit);
@@ -281,7 +290,10 @@ export function createSonarRenderer(canvas: HTMLCanvasElement, options: SonarRen
         end: pulseEndTime(t0, maxDistance, pulseSpeed, holdSeconds, fade),
         origin: { x: result.origin.x, y: result.origin.y },
         hits,
-        closed: raysCloseCircle(result.rays),
+        trails: trailPairs(
+          hits.map((hit) => (hit === null ? null : hit.wallId)),
+          raysCloseCircle(result.rays),
+        ),
       });
     },
 
@@ -315,6 +327,7 @@ export function createSonarRenderer(canvas: HTMLCanvasElement, options: SonarRen
       cancelFrame();
       pulses = [];
       cues = [];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
     },
   };
 }

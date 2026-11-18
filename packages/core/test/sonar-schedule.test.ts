@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { probe } from '../src/index.js';
 import type { ProbeOptions, Scene } from '../src/index.js';
-import { hitOpacity, pulseEndTime, raysCloseCircle, revealTime, ringOpacity, ringRadius } from '../src/sonar-schedule.js';
+import {
+  hitOpacity,
+  pulseEndTime,
+  raysCloseCircle,
+  revealTime,
+  ringOpacity,
+  ringRadius,
+  trailPairs,
+} from '../src/sonar-schedule.js';
 
 // Times are seconds, distances meters, speeds meters per second.
 const T0 = 100;
@@ -137,5 +145,19 @@ describe('raysCloseCircle', () => {
 
   test('is true for a fan whose rays are spaced evenly around the whole circle', () => {
     expect(raysCloseCircle(rays({ rayCount: 8, fan: { heading: 1, spread: (2 * Math.PI * 7) / 8 } }))).toBe(true);
+  });
+});
+
+// A wrong pair draws a line across open space, so the join rule is checked case by case.
+describe('trailPairs', () => {
+  test.each<[string, (string | null)[], boolean, [number, number][]]>([
+    ['adjacent hits on the same wall join', ['a', 'a', 'a'], false, [[0, 1], [1, 2]]],
+    ['a missed ray breaks the trail', ['a', null, 'a'], false, []],
+    ['a hit on a different wall breaks the trail', ['a', 'a', 'b', 'b'], false, [[0, 1], [2, 3]]],
+    ['a closed circle joins the last and first rays', ['a', 'a', 'b', 'a'], true, [[0, 1], [3, 0]]],
+    ['a fan does not join the last and first rays', ['a', 'a', 'b', 'a'], false, [[0, 1]]],
+    ['a closed circle does not join across a missed last ray', ['a', 'a', 'b', null], true, [[0, 1]]],
+  ])('%s', (_name, wallIds, closed, expected) => {
+    expect(trailPairs(wallIds, closed)).toEqual(expected);
   });
 });
