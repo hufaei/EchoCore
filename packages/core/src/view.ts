@@ -8,17 +8,26 @@
  */
 import type { Listener, Vec2 } from './scene.js';
 
-/** A point in canvas space. Both components are in pixels; `y` grows downward. */
+/** A point in canvas space. Both components are in pixels from the top-left corner; `y` grows downward. */
 export type ScreenPoint = { readonly x: number; readonly y: number };
 
 /**
- * Maps a world point to canvas pixels in the listener's view.
+ * Maps a world point to canvas pixels in the listener's view, the same view the sonar renderer
+ * draws. Apps use it to draw their own markers (emitters, for example) aligned with the sonar.
  *
- * @param listener - Position in meters and heading in radians.
+ * The listener sits at the canvas center and the view is heading-up: a point ahead of the
+ * listener is above the center, and a point at a positive relative bearing (to the listener's
+ * right) is right of the center. Canvas `y` grows downward.
+ *
+ * Pure math with no validation. Preconditions: finite `listener.position` and `listener.heading`,
+ * finite `point`, finite `width` and `height`, and finite `pixelsPerMeter > 0`. Outside them the
+ * result is unspecified (it may be `NaN`).
+ *
+ * @param listener - Position in meters and heading in radians (a world angle).
  * @param point - World position, in meters.
- * @param width - Canvas width, in pixels.
- * @param height - Canvas height, in pixels.
- * @param pixelsPerMeter - Scale, in pixels per meter.
+ * @param width - Canvas width, in pixels; the renderer uses `canvas.width`.
+ * @param height - Canvas height, in pixels; the renderer uses `canvas.height`.
+ * @param pixelsPerMeter - Scale, in pixels per meter; pass the renderer's `pixelsPerMeter`.
  * @returns The canvas point, in pixels.
  */
 export function worldToScreen(

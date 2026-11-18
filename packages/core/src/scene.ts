@@ -66,9 +66,18 @@ export interface Scene {
   readonly version: 1;
   /** Size of the scene rectangle, in meters. Valid coordinates lie in `[0, width] x [0, height]`. */
   readonly bounds: { readonly width: number; readonly height: number };
+  /**
+   * Static obstacles. For scenes accepted by `parseScene`: at most `SCENE_LIMITS.maxWalls`, and ids are
+   * unique within the list.
+   */
   readonly walls: readonly Wall[];
+  /**
+   * Sound sources. For scenes accepted by `parseScene`: at most `SCENE_LIMITS.maxEmitters`, and ids are
+   * unique within the list.
+   */
   readonly emitters: readonly Emitter[];
   /** Suggested initial listener. */
   readonly start?: Listener;
+  /** Descriptive metadata; never affects geometry or sound. */
   readonly meta?: SceneMeta;
 }

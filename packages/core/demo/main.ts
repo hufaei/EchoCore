@@ -81,7 +81,8 @@ function ping(position: Vec2, scene: Scene, label: string): void {
   const walls = wallsBetween(scene, CENTER, position);
   const cue = spatialize(listener(), position, walls);
   say(
-    engine.playOneShot(click, position, cue)
+    // A direct sound, not an echo, so it skips the echo delay.
+    engine.playOneShot(click, position, { ...cue, delaySeconds: 0 })
       ? `${label}: played. Walls crossed ${walls}, gain ${cue.gain.toFixed(2)}, low-pass ${Math.round(cue.lowpassHz)} Hz, ${describePan(cue.pan)}.`
       : `${label}: REFUSED, every voice holds a loop.`,
   );
@@ -108,7 +109,7 @@ const actions: Record<string, () => void | Promise<void>> = {
   'ping-clear': () => ping(AHEAD, clearScene, 'Clear path'),
   burst: () => {
     const { engine, click } = ensureRig();
-    const played = ring(20, 2).filter((p) => engine.playOneShot(click, p, spatialize(listener(), p, 0))).length;
+    const played = ring(20, 2).filter((p) => engine.playOneShot(click, p, { ...spatialize(listener(), p, 0), delaySeconds: 0 })).length;
     say(`Fired 20 one-shots: ${played} accepted, ${20 - played} refused.`);
   },
   loops: () => {

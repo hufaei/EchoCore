@@ -309,6 +309,132 @@
         "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
         "timestamp": 1794970116428
       }
+    ],
+    "7.1 Probe and occlusion: tests first, then the tolerance and origin fixes": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996411
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794974003142
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794977980462
+      }
+    ],
+    "7.2 Scene format: error paths and contract wording": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996544
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794977992816
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794978343617
+      }
+    ],
+    "7.3 Spatial and audio: validation order, float32 range, shared listener check": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996631
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794978356020
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794979048672
+      }
+    ],
+    "7.4 Sonar renderer: echo-synced default, public helpers, pulse validation, trails": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996716
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794979061363
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794979917418
+      }
+    ],
+    "7.5 Packaging and CI": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996823
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794979930258
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794981440408
+      }
+    ],
+    "7.6 Docs in sync": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973996967
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794981453158
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794983372284
+      }
+    ],
+    "7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794973997080
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794983391026
+      },
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794988430374
+      }
+    ],
+    "7. Core hardening after the whole-SDK review": [
+      {
+        "executionId": "955392dd-467c-4ba7-808a-dfa192cfc90d",
+        "chatSessionId": "sess_263d21fa-ae78-44e8-9fcd-f2eb87b01769",
+        "timestamp": 1794988430728
+      }
     ]
   }
 }

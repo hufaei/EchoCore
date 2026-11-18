@@ -21,7 +21,7 @@ export interface ProbeOptions {
 export interface RayHit {
   /** Id of the wall that was hit. */
   readonly wallId: string;
-  /** Hit point, in meters. Within `1e-6` m of the wall segment. */
+  /** Hit point, in meters. Within `1e-6` m of the wall segment, for hits up to about 2000 m along the ray. */
   readonly point: Vec2;
   /** Path length from the probe origin to this hit, in meters, in `[0, maxDistance]`. */
   readonly distance: number;
@@ -66,6 +66,15 @@ export interface ProbeResult {
  * evenly from `heading - spread / 2` to `heading + spread / 2` (a single ray points at `heading`).
  * On an exact distance tie, the wall listed first in `scene.walls` wins.
  *
+ * Hits closer than `1e-9` m to the start of a segment are ignored, so a ray never hits a wall
+ * through its own origin: a wall passing through the probe origin is ignored at the start of the
+ * ray (as `wallsBetween` ignores a wall whose line holds an endpoint), though the ray can
+ * still hit it later, for example after a reflection. A ray within `1e-6` of parallel to a wall
+ * (`|sin|` of the angle between them) does not hit it, and wall endpoints count as hits. Every
+ * hit point is within `1e-6` m of its wall segment, for walls up to the longest a valid scene
+ * allows (about 1414 m, the bounds diagonal) and for hits up to about 2000 m along the ray (the
+ * error grows with distance along the ray).
+ *
  * @param scene - Walls to probe. The origin need not lie inside the bounds.
  * @param origin - Ray origin, in meters. Must be finite.
  * @param options - Ray count, distance limit (meters), bounce limit, and optional fan (radians).
@@ -108,6 +117,12 @@ export function probe(scene: Scene, origin: Vec2, options: ProbeOptions): ProbeR
   return { origin: start, rays };
 }
 
+/**
+ * Smallest hit distance on every segment, in meters. A segment starts at the probe origin or on a
+ * wall, and a wall through its start point must not count as a hit at distance 0 (R5.4).
+ */
+const T_MIN = 1e-9;
+
 /** Follows one ray through up to `maxBounces` reflections; see the bounce loop in the core-sdk design. */
 function traceRay(scene: Scene, origin: Vec2, dirX: number, dirY: number, maxDistance: number, maxBounces: number): RaySegment[] {
   const walls = scene.walls;
@@ -118,8 +133,6 @@ function traceRay(scene: Scene, origin: Vec2, dirX: number, dirY: number, maxDis
   let remaining = maxDistance;
   let travelled = 0;
   let skip = -1;
-  // A reflected segment starts on a wall; tMin > 0 stops it from hitting a neighbour at its own start point.
-  let tMin = 0;
 
   for (let bounce = 0; bounce <= maxBounces; bounce++) {
     let bestT = Infinity;
@@ -127,7 +140,7 @@ function traceRay(scene: Scene, origin: Vec2, dirX: number, dirY: number, maxDis
     for (let w = 0; w < walls.length; w++) {
       if (w === skip) continue;
       const wall = walls[w]!;
-      const t = rayWallDistance(start.x, start.y, dx, dy, wall.a, wall.b, tMin, Math.min(remaining, bestT));
+      const t = rayWallDistance(start.x, start.y, dx, dy, wall.a, wall.b, T_MIN, Math.min(remaining, bestT));
       // Strictly smaller, so an exact tie keeps the wall listed first.
       if (t < bestT) {
         bestT = t;
@@ -154,7 +167,6 @@ function traceRay(scene: Scene, origin: Vec2, dirX: number, dirY: number, maxDis
     dx = reflected.x;
     dy = reflected.y;
     skip = bestIndex;
-    tMin = 1e-9;
   }
   return segments;
 }

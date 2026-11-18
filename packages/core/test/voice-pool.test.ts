@@ -2,20 +2,16 @@ import { describe, expect, test } from 'vitest';
 import { createVoicePool } from '../src/voice-pool.js';
 import type { VoicePool } from '../src/voice-pool.js';
 
-/** Takes `count` one-shot slots from a pool that still has free slots, in acquisition order. */
+/** Takes `count` one-shot slots, in acquisition order. */
 function fillWithOneShots(pool: VoicePool, count: number): number[] {
-  return Array.from({ length: count }, () => {
-    const grant = pool.acquireOneShot();
-    expect(grant?.stolen, 'a free slot must be granted without stealing').toBe(false);
-    return grant?.slot ?? -1;
-  });
+  return Array.from({ length: count }, () => pool.acquireOneShot()?.slot ?? -1);
 }
 
-/** Takes one loop slot per id from a pool that still has free slots. */
+/** Takes one loop slot per id. */
 function fillWithLoops(pool: VoicePool, ids: readonly string[]): number[] {
   return ids.map((id) => {
     const grant = pool.acquireLoop(id);
-    expect(grant, `loop ${id} must get a free slot`).toEqual({ slot: expect.any(Number), stolen: false, existing: false });
+    expect(grant, `loop ${id} must get a slot`).toEqual({ slot: expect.any(Number), existing: false });
     return grant?.slot ?? -1;
   });
 }
@@ -26,24 +22,26 @@ describe('voice pool of 16', () => {
   test('a full pool steals the oldest one-shot by start order, never a loop', () => {
     const pool = createVoicePool(16);
     const oneShots = fillWithOneShots(pool, 6);
-    fillWithLoops(pool, loopIds(10));
+    const loops = fillWithLoops(pool, loopIds(10));
+    // Sixteen distinct slots: every grant so far took a free slot.
+    expect(new Set([...oneShots, ...loops]).size).toBe(16);
     const [first, second, third] = oneShots as [number, number, number];
 
     // Restarting the first one-shot makes it the newest, so start order no longer follows slot
     // order: a pool that stole by lowest slot or by original fill order would pick it.
     pool.release(first);
-    expect(pool.acquireOneShot()).toEqual({ slot: first, stolen: false });
+    expect(pool.acquireOneShot()).toEqual({ slot: first });
 
-    // The 17th sound.
-    expect(pool.acquireOneShot()).toEqual({ slot: second, stolen: true });
+    // The 17th sound takes the slot of the oldest one-shot.
+    expect(pool.acquireOneShot()).toEqual({ slot: second });
     // A new loop may steal a one-shot too, and the just-restarted slot is not the oldest.
-    expect(pool.acquireLoop('late')).toEqual({ slot: third, stolen: true, existing: false });
+    expect(pool.acquireLoop('late')).toEqual({ slot: third, existing: false });
     expect(pool.findLoop('late')).toBe(third);
 
     // A loop that got its slot by stealing is a loop from then on: more one-shots than the five
-    // left in the pool must cycle among them and never take the slot back.
+    // left in the pool must cycle among them and never take a loop slot.
     for (let i = 0; i < 6; i += 1) {
-      expect(pool.acquireOneShot()?.slot).not.toBe(third);
+      expect([third, ...loops]).not.toContain(pool.acquireOneShot()?.slot);
     }
     expect(pool.findLoop('late')).toBe(third);
   });
@@ -58,19 +56,21 @@ describe('voice pool of 16', () => {
     expect(pool.acquireLoop('new')).toBeNull();
     expect(pool.findLoop('new')).toBeUndefined();
     // Updating a playing loop must still work on a full pool, or `startLoop` would refuse it.
-    expect(pool.acquireLoop('loop-3')).toEqual({ slot: slots[3], stolen: false, existing: true });
+    expect(pool.acquireLoop('loop-3')).toEqual({ slot: slots[3], existing: true });
     ids.forEach((id, i) => expect(pool.findLoop(id)).toBe(slots[i]));
   });
 
-  test('a released slot is reused without stealing, and releasing it twice frees it once', () => {
+  test('a released slot is reused before stealing, and releasing it twice frees it once', () => {
     const pool = createVoicePool(16);
     const slots = fillWithOneShots(pool, 16);
+    expect(new Set(slots).size).toBe(16);
     const freed = slots[4] as number;
 
     pool.release(freed);
     pool.release(freed); // no-op: a double release must not hand the slot out twice
-    expect(pool.acquireOneShot()).toEqual({ slot: freed, stolen: false });
-    expect(pool.acquireOneShot()).toEqual({ slot: slots[0], stolen: true });
+    expect(pool.acquireOneShot()).toEqual({ slot: freed });
+    // The pool is full again, so the next grant steals the oldest one-shot.
+    expect(pool.acquireOneShot()).toEqual({ slot: slots[0] });
   });
 
   test('a released loop is forgotten, so its id starts afresh in the freed slot', () => {
@@ -81,7 +81,7 @@ describe('voice pool of 16', () => {
 
     pool.release(slot);
     expect(pool.findLoop('loop-7')).toBeUndefined();
-    expect(pool.acquireLoop('loop-7')).toEqual({ slot, stolen: false, existing: false });
+    expect(pool.acquireLoop('loop-7')).toEqual({ slot, existing: false });
   });
 });
 
@@ -89,11 +89,11 @@ test('starting a loop that already plays returns its slot and does not take a se
   // Two slots, so a second slot taken by the repeat would leave the one-shot nothing free.
   const pool = createVoicePool(2);
   const first = pool.acquireLoop('loop-a');
-  expect(first).toEqual({ slot: expect.any(Number), stolen: false, existing: false });
+  expect(first).toEqual({ slot: expect.any(Number), existing: false });
 
-  expect(pool.acquireLoop('loop-a')).toEqual({ slot: first?.slot, stolen: false, existing: true });
+  expect(pool.acquireLoop('loop-a')).toEqual({ slot: first?.slot, existing: true });
   const oneShot = pool.acquireOneShot();
-  expect(oneShot?.stolen).toBe(false);
+  expect(oneShot).not.toBeNull();
   expect(oneShot?.slot).not.toBe(first?.slot);
 });
 

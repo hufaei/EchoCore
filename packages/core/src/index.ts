@@ -16,3 +16,6 @@ export { createAudioEngine } from './audio-engine.js';
 export type { AudioEngine, AudioEngineOptions } from './audio-engine.js';
 export { createSonarRenderer } from './sonar-renderer.js';
 export type { DirectionCue, SonarRenderer, SonarRendererOptions } from './sonar-renderer.js';
+export { hitOpacity, revealTime } from './sonar-schedule.js';
+export { worldToScreen } from './view.js';
+export type { ScreenPoint } from './view.js';

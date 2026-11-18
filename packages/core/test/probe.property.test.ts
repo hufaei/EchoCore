@@ -3,10 +3,10 @@ import { expect, test } from 'vitest';
 import { createTuning, probe, spatialize, wallsBetween } from '../src/index.js';
 import type { ProbeOptions, RayHit, Scene, Vec2, Wall } from '../src/index.js';
 import { freePointNear, headingArb, pointOnWallArb, probeCaseArb, probeEdgeCaseArb, tuningOverridesArb } from './arbitraries.js';
-import { angleGap, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
+import { angleGap, distanceToSegment, isIllConditioned, nearestCandidate, oracleCandidates } from './helpers.js';
 
-// Random scenes mixed with constructed edge cases (parallel walls, boxes, on-wall origins,
-// rays aimed at endpoints and corners).
+// Random scenes mixed with constructed edge cases (parallel walls, boxes, short and long walls,
+// on-wall origins, rays aimed at endpoints and corners, grazing rays, rays just past wall ends).
 const anyProbeCase = fc.oneof(probeCaseArb, probeEdgeCaseArb);
 
 const unit = (x: number, y: number): Vec2 => {
@@ -49,7 +49,8 @@ test('the first hit of every ray is the nearest wall intersection found by brute
       let checked = 0;
       for (const ray of result.rays) {
         const d = { x: Math.cos(ray.angle), y: Math.sin(ray.angle) };
-        const candidates = oracleCandidates(scene.walls, origin, d, options.maxDistance);
+        // R5.4: intersections closer than 1e-9 m to the origin are not first hits.
+        const candidates = oracleCandidates(scene.walls, origin, d, options.maxDistance, 1e-9);
         const nearest = nearestCandidate(candidates);
 
         if (nearest === undefined) {
@@ -73,13 +74,6 @@ test('the first hit of every ray is the nearest wall intersection found by brute
   );
 });
 
-function distanceToSegment(p: Vec2, w: Wall): number {
-  const ex = w.b.x - w.a.x;
-  const ey = w.b.y - w.a.y;
-  const s = Math.min(1, Math.max(0, ((p.x - w.a.x) * ex + (p.y - w.a.y) * ey) / (ex * ex + ey * ey)));
-  return Math.hypot(p.x - (w.a.x + s * ex), p.y - (w.a.y + s * ey));
-}
-
 // core-sdk Property 5: hits lie on walls
 test('every hit point lies on its wall and every hit distance is within [0, maxDistance]', () => {
   fc.assert(
@@ -87,7 +81,8 @@ test('every hit point lies on its wall and every hit distance is within [0, maxD
       for (const ray of probe(scene, origin, options).rays) {
         for (const { hit } of ray.segments) {
           if (hit === null) continue;
-          expect(distanceToSegment(hit.point, wallById(scene, hit.wallId))).toBeLessThanOrEqual(1e-6);
+          const wall = wallById(scene, hit.wallId);
+          expect(distanceToSegment(hit.point, wall.a, wall.b)).toBeLessThanOrEqual(1e-6);
           // No tolerance: the implementation clamps the travelled distance.
           expect(hit.distance).toBeGreaterThanOrEqual(0);
           expect(hit.distance).toBeLessThanOrEqual(options.maxDistance);
@@ -110,6 +105,16 @@ test('each reflected segment mirrors the incoming direction about the hit normal
       for (const ray of probe(scene, origin, options).rays) {
         const segments = ray.segments;
         segments.forEach((segment, k) => {
+          // Directions come from segment endpoints, except the first, which comes from the angle.
+          // Segments shorter than MIN_DIRECTION_SEGMENT give no usable direction.
+          const own =
+            k > 0 && segment.length >= MIN_DIRECTION_SEGMENT
+              ? unit(segment.end.x - segment.start.x, segment.end.y - segment.start.y)
+              : undefined;
+          // Every hit after the first, the last one included, must face its own segment's direction.
+          if (own !== undefined && segment.hit !== null) {
+            expect(dot(segment.hit.normal, own), `the normal of segment ${k} does not face the ray`).toBeLessThan(0);
+          }
           const next = segments[k + 1];
           if (next === undefined) return;
           expect(segment.hit, `segment ${k} is followed by another segment but has no hit`).not.toBeNull();
@@ -120,16 +125,13 @@ test('each reflected segment mirrors the incoming direction about the hit normal
           expect(Math.abs(Math.hypot(n.x, n.y) - 1)).toBeLessThanOrEqual(1e-9);
           expect(Math.abs(dot(n, unit(wall.b.x - wall.a.x, wall.b.y - wall.a.y)))).toBeLessThanOrEqual(1e-9);
 
-          // Directions come from segment endpoints, except the first, which comes from the angle.
-          // Segments shorter than MIN_DIRECTION_SEGMENT give no usable direction and are skipped.
-          let d: Vec2 | undefined;
+          let d = own;
           if (k === 0) {
             d = { x: Math.cos(ray.angle), y: Math.sin(ray.angle) };
             // The exact incoming direction is known here, so "facing the ray" is checked strictly.
             expect(dot(n, d)).toBeLessThan(0);
-          } else if (segment.length >= MIN_DIRECTION_SEGMENT) {
-            d = unit(segment.end.x - segment.start.x, segment.end.y - segment.start.y);
           }
+          // Short segments are skipped: they give no usable direction.
           if (d === undefined || next.length < MIN_DIRECTION_SEGMENT) return;
 
           const k2 = 2 * dot(d, n);

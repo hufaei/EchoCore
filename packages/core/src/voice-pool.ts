@@ -2,8 +2,6 @@
 export interface VoiceGrant {
   /** Slot index in `[0, maxVoices)`. */
   readonly slot: number;
-  /** `true` when the slot was taken from the oldest playing one-shot, which the caller must stop. */
-  readonly stolen: boolean;
 }
 
 /** A slot granted for a loop. */
@@ -42,8 +40,7 @@ export function createVoicePool(maxVoices: number): VoicePool {
   // Linear scans: the pool holds about 16 slots.
   function acquire(loopId: string | undefined): VoiceGrant | null {
     let slot = slots.indexOf(null);
-    const stolen = slot === -1;
-    if (stolen) {
+    if (slot === -1) {
       let oldest = Infinity;
       slots.forEach((busy, i) => {
         if (busy && busy.loopId === undefined && busy.seq < oldest) {
@@ -54,7 +51,7 @@ export function createVoicePool(maxVoices: number): VoicePool {
       if (slot === -1) return null;
     }
     slots[slot] = { seq: nextSeq++, loopId };
-    return { slot, stolen };
+    return { slot };
   }
 
   function findLoop(id: string): number | undefined {
@@ -66,7 +63,7 @@ export function createVoicePool(maxVoices: number): VoicePool {
     acquireOneShot: () => acquire(undefined),
     acquireLoop(id) {
       const playing = findLoop(id);
-      if (playing !== undefined) return { slot: playing, stolen: false, existing: true };
+      if (playing !== undefined) return { slot: playing, existing: true };
       const grant = acquire(id);
       return grant && { ...grant, existing: false };
     },

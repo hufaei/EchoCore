@@ -121,20 +121,55 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.3_
   - [x] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).
 
+- [x] 7. Core hardening after the whole-SDK review
+  - [x] 7.1 Probe and occlusion: tests first, then the tolerance and origin fixes
+    - Tests first: add grazing rays (`|sin|` just above `1e-6`) and rays aimed just past the endpoints of long walls to the probe edge-case generator; add a short-wall arbitrary (`[0.001, 0.01]` m at large coordinates) to the edge-case scene generator; make Property 6 also assert that the hit normal faces the incoming ray after the first segment; add the two review counterexamples as fixed regression examples; change the "origin on a wall" example to the new rule. Confirm the new checks fail on the current code where they should.
+    - Then implement: `PARALLEL_TOLERANCE = 1e-6`; endpoint slack in meters (`1e-9 / |E|` in `u`); `tMin = 1e-9` m on the first segment too; replace the per-wall `Math.hypot` parallel test with a squared comparison (no behavior change beyond last-bit rounding).
+    - _Requirements: R5.3, R5.4, R5.6, R6.3_
+    - _Properties: 4, 5, 6, 7_
+  - [x] 7.2 Scene format: error paths and contract wording
+    - Tests first: the missing-version message; bracket-form paths for non-identifier unknown keys (update the existing raw-key test).
+    - Implement bracket-form paths; read own enumerable keys only; narrow the "never throws" TSDoc to JSON data; add TSDoc to `Scene.walls`, `Scene.emitters`, and `Scene.meta`.
+    - _Requirements: R3_
+    - _Properties: 2, 3_
+  - [x] 7.3 Spatial and audio: validation order, float32 range, shared listener check
+    - Tests first: float32 out-of-range cue fields and a non-number `gain` throw `RangeError` from `assertCue`; Properties 11 and 12 use listener headings that include multiples of `2 * PI`.
+    - Implement: build the new nodes before silencing a stolen voice; the float32 check for cue fields, positions, and headings; `typeof gain === "number"`; `dispose` does not reject on an already closed own context; one shared internal listener check in `geometry.ts` used by `spatialize`, `relativeBearing`, and the engine (the renderer adopts it in 7.4); the TSDoc notes from the design (suspended context, direct-sound delay, default listener, `maxVoices` cap).
+    - _Requirements: R7, R8.9_
+    - _Properties: 11, 12_
+  - [x] 7.4 Sonar renderer: echo-synced default, public helpers, pulse validation, trails
+    - Tests first: `trailPairs` example tests per the design; a test that the default `pulseSpeed` equals `1 / DEFAULT_TUNING.delayPerMeter` if it can be observed without a canvas, otherwise state why not.
+    - Implement: the default `pulseSpeed`; `trailPairs` in `sonar-schedule.ts` used by the renderer; `pulse` validation; `dispose` clears the canvas; `stop` TSDoc (the last frame stays visible); the renderer uses the shared listener check; export `worldToScreen`, `revealTime`, `hitOpacity`, and `ScreenPoint` from `src/index.ts` with public-quality TSDoc stating units and preconditions.
+    - _Requirements: R9, R10.1, R10.2_
+  - [x] 7.5 Packaging and CI
+    - `prepack` runs the build; the build clears `dist` first with a cross-platform command; top-level `types`; `./package.json` in `exports`; CI runs `pnpm build` and `pnpm --filter @echocore/core pack --dry-run` after typecheck and test.
+    - _Requirements: R1.5, R1.6, R1.8_
+  - [x] 7.6 Docs in sync
+    - Root `README.md` status line; `packages/core/README.md` for the new exports, the echo-synced `pulseSpeed`, direct-sound `delaySeconds: 0`, `setListener` and `setView` taking the same listener, `DirectionCue.bearing` equal to `SpatialCue.bearing`, and the narrowed `parseScene` contract; mark the API sketch in `docs/product-brief.md` as superseded by the `core-sdk` design. Use the `jl-doc-steward` skill.
+    - _Requirements: R10.3_
+  - [x] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
+
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each group's test task before its implementation tasks.
-- The graph lists only incomplete leaf tasks. Groups 1 to 5 have no open leaf tasks, and checkpoint tasks are left out because they gate a group rather than produce code.
-- All leaf tasks are done.
+- The graph lists only incomplete leaf tasks. Groups 1 to 6 have no open leaf tasks, and checkpoint tasks (including 7.7) are left out because they gate a group rather than produce code.
 - Group 6 builds on the finished probing and spatial APIs and does not depend on group 5. Task 6.4 edits `src/index.ts`, which task 5.4 already changed, so it must keep the existing audio exports.
 - Task 6.5 runs last so the README describes the final exports.
+- Group 7 hardens the core after the whole-SDK review. Its tasks run one at a time, because they share one working tree and each test-first step leaves failing tests until its implementation lands.
+- Group 7 changes the public API (new exports, a new default `pulseSpeed`, stricter audio validation, the origin-on-a-wall rule). The package is still unpublished at version `0.0.0`, so the version stays `0.0.0`; the owner sets the first published version.
+- For `echocore-map-scout`: the `.echocore.json` format is unchanged except error paths, which now use bracket form for non-identifier keys (for example `walls[0]["a b"]`). The design now also states rules that were already enforced: `version` is a single integer, bounds are not walls, coordinates lie in bounds with no tolerance, and ids are unique per list.
 
 ## Task Dependency Graph
 
 ```json
 {
   "waves": [
-    { "id": 0, "tasks": ["6.5"] }
+    { "id": 0, "tasks": ["7.1"] },
+    { "id": 1, "tasks": ["7.2"] },
+    { "id": 2, "tasks": ["7.3"] },
+    { "id": 3, "tasks": ["7.4"] },
+    { "id": 4, "tasks": ["7.5"] },
+    { "id": 5, "tasks": ["7.6"] }
   ]
 }
 ```

@@ -52,7 +52,7 @@ Hear the shape of a room: one small browser SDK turns walls, sound sources, and 
 
 ### 4.3 API sketch
 
-Indicative only. The `core-sdk` design finalizes names and types.
+> **Superseded:** this sketch is kept for history. The public API is defined by the [`core-sdk` design](../.kiro/specs/core-sdk/design.md) and documented in [`packages/core/README.md`](../packages/core/README.md).
 
 ```ts
 type Vec2 = { x: number; y: number };                  // meters

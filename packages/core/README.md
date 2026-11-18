@@ -18,8 +18,8 @@ The package is ESM only and ships TypeScript declarations. Its runtime is the br
 - **Emitter**: a sound source with an `id` and a `position`.
 - **Listener**: a `position` and a `heading`. It is a plain value, not part of the scene; a scene can suggest one as `start`.
 - **Scene**: `version`, `bounds`, `walls`, `emitters`, and optional `start` and `meta`. Walls and emitters may carry opaque `tags`, which the core stores and returns but never interprets.
-- **`.echocore.json`**: the versioned file format for a scene (`"format": "echocore-scene"`, `"version": 1`). Treat every file as untrusted input. `parseScene` validates already-parsed JSON and never throws for bad data: it returns either a fresh scene or a list of plain-English errors, never a partial scene. Refuse files above 5 MB before calling `JSON.parse`. `serializeScene` writes canonical text that `parseScene` reads back for any valid scene.
-- **Probe result**: `probe` casts rays from a point and reports, per ray, the first wall hit and the path of optional reflections.
+- **`.echocore.json`**: the versioned file format for a scene (`"format": "echocore-scene"`, `"version": 1`). Treat every file as untrusted input. `parseScene` validates already-parsed JSON and never throws for JSON data, meaning any value `JSON.parse` can return (objects with getters or proxies are outside that promise). It returns either a fresh scene or a list of plain-English errors, never a partial scene. Each error has a `path` such as `walls[3].b.x`; a key that is not a plain identifier appears in bracket form, for example `walls[0]["b.x"]`. Refuse files above 5 MB before calling `JSON.parse`. `serializeScene` writes canonical text that `parseScene` reads back for any valid scene.
+- **Probe result**: `probe` casts rays from a point and reports, per ray, the first wall hit and the path of optional reflections. A wall that passes through the probe origin is not hit at the start of a ray, the same way `wallsBetween` ignores a wall whose line holds an endpoint; a reflected ray can still hit it later.
 - **Spatial cue**: `spatialize` turns a listener, a point, and a count of occluding walls (from `wallsBetween`) into distance, bearing, pan, gain, low-pass cutoff, echo delay, and pitch.
 - **Tuning**: the knobs of that mapping. Use `DEFAULT_TUNING`, or `createTuning(overrides)`, which checks every range and throws `RangeError` on an unknown or out-of-range field.
 
@@ -48,7 +48,7 @@ const text = `{
   "start": { "position": { "x": 2, "y": 5 }, "heading": -1.5707963267948966 }
 }`;
 
-const result = parseScene(JSON.parse(text)); // never throws for bad data
+const result = parseScene(JSON.parse(text)); // never throws for JSON data
 if (!result.ok) {
   for (const e of result.errors) console.error(`${e.path || '(root)'}: ${e.message}`);
   throw new Error('invalid scene');
@@ -99,7 +99,8 @@ startButton.addEventListener('click', () => {
   engine ??= createAudioEngine(); // { maxVoices: 16, masterGain: 0.8 } by default
   engine.setListener(listener);
   const cue = spatialize(listener, emitter.position, wallsBetween(scene, listener.position, emitter.position));
-  engine.playOneShot(buffer, emitter.position, cue); // buffer: an AudioBuffer your app decoded or synthesized
+  // A direct sound, so no echo delay. buffer: an AudioBuffer your app decoded or synthesized.
+  engine.playOneShot(buffer, emitter.position, { ...cue, delaySeconds: 0 });
 });
 
 // Stops every source, disconnects every node, and closes the context it created.
@@ -110,13 +111,16 @@ async function teardown() {
 }
 ```
 
-- `playOneShot` starts after `cue.delaySeconds` at playback rate `cue.pitchRatio`. `startLoop`, `updateLoop`, and `stopLoop` manage continuous sounds by emitter id.
+- `playOneShot` starts after `cue.delaySeconds` at playback rate `cue.pitchRatio`. `delaySeconds` is the stylized echo delay, so use the cue as is for an echo. For a direct sound, heard straight from its source rather than as an echo, pass `{ ...cue, delaySeconds: 0 }`.
+- `startLoop`, `updateLoop`, and `stopLoop` manage continuous sounds by emitter id. Loops start at once and ignore `cue.delaySeconds`.
+- Call `engine.setListener(listener)` and `sonar.setView(listener)` with the same listener each frame, so the sound and the picture agree. A `DirectionCue.bearing` is the same relative bearing as `SpatialCue.bearing`, so `cue.bearing` can be passed straight to the renderer.
 - When every voice is busy, a new one-shot replaces the oldest one-shot. Loops are never replaced; `playOneShot` and `startLoop` return `false` when every voice holds a loop.
-- Methods that take a position or cue check them before changing audio state and throw `RangeError` for a non-finite position or heading, or an invalid cue, for example a `gain` outside `[0, 1]`.
+- Methods that take a position or cue check them before changing audio state and throw `RangeError` for a non-finite position or heading, or an invalid cue, for example a `gain` outside `[0, 1]`. Web Audio parameters are 32-bit floats, so positions, the heading, and the cue fields must also be finite as a float32: `1e39` is rejected.
+- Use one engine per `AudioContext`. The limiter bounds the level of one engine; two engines on one context add up after their own limiters.
 - Calls after `dispose` are no-ops: `playOneShot` and `startLoop` return `false`, and a second `dispose` resolves without doing anything.
 - Pass `context` in the options to reuse an existing `AudioContext`. The engine then leaves it open on `dispose`.
 - If the browser keeps the context suspended, call `resume()` from a later gesture and check `context.state`.
-- Recommend headphones and a moderate volume before audio starts. Default gains stay below full scale (`DEFAULT_TUNING.maxGain` is `0.8`), and the limiter holds down peaks in the mix, but the final level still depends on the user's device.
+- Recommend headphones and a moderate volume before audio starts. Default gains stay below full scale (`DEFAULT_TUNING.maxGain` is `0.8`), and the limiter holds down peaks in the mix, but the final level still depends on the user's device. The limiter bound assumes `AudioBuffer` samples in `[-1, 1]`; louder buffers are the app's responsibility.
 
 ## Sonar renderer
 
@@ -136,13 +140,39 @@ sonar.start(); // draws on every animation frame until stop()
 sonar.pulse(probe(scene, listener.position, { rayCount: 360, maxDistance: 30 }));
 sonar.setDirectionCues([{ bearing: Math.PI / 2, strength: 0.5 }]); // an arc on the right edge
 
-// stop() pauses drawing and keeps pulses and cues; dispose() also clears them.
+// stop() pauses drawing, keeps pulses and cues, and leaves the last frame on the canvas.
+// dispose() also clears the pulses, the cues, and the canvas.
 sonar.dispose();
 ```
 
-- Defaults: `pixelsPerMeter` 20, `pulseSpeed` 12 m/s, `holdSeconds` 0.3, `fadeSeconds` 1.2, `color` `"#00e5ff"`.
+- Defaults: `pixelsPerMeter` 20, `pulseSpeed` `1 / DEFAULT_TUNING.delayPerMeter` (about 33.3 m/s), `holdSeconds` 0.3, `fadeSeconds` 1.2, `color` `"#00e5ff"`.
+- The default `pulseSpeed` keeps reveals in step with echoes: a hit at distance `d` lights up after `d * delayPerMeter` seconds, the echo delay `spatialize` gives it. With a custom tuning, pass `pulseSpeed: 1 / tuning.delayPerMeter` (when `delayPerMeter > 0`). Echo delay is capped at `maxDelaySeconds` and the reveal is not, so hits beyond `maxDelaySeconds / delayPerMeter` (40 m by default) are revealed after their echoes.
+- `pulse` checks its input and throws `RangeError`, adding no pulse, when `result.origin` is not finite or a first hit's `distance` is not a finite number `>= 0`. `setView` throws the same way for a non-finite listener, and `setDirectionCues` for a non-finite `bearing` or a `strength` outside `[0, 1]`.
 - `reducedMotion` defaults to whether `prefers-reduced-motion: reduce` matches when the renderer is created. When it is on, the ring is not drawn and `fadeSeconds` is halved; hit points still appear at their reveal time, because they carry the layout.
 - Each frame clears the canvas to transparent, so style the page background (dark) yourself.
+
+### Drawing your own markers
+
+The renderer draws rings, hits, wall outlines, and edge cues, and nothing else. To draw app markers (an emitter, for example) in the same view and with the same timing, use the helpers it uses:
+
+- `worldToScreen(listener, point, width, height, pixelsPerMeter)` returns a `ScreenPoint`, canvas pixels from the top-left corner with `y` down. Pass the listener given to `setView`, `canvas.width` and `canvas.height`, and the renderer's `pixelsPerMeter`.
+- `revealTime(t0Seconds, distanceMeters, pulseSpeed)` returns the time, in seconds, at which a ring started at `t0Seconds` reaches a point `distanceMeters` from the pulse origin. The renderer's clock is `performance.now() / 1000`.
+- `hitOpacity(tSeconds, revealAtSeconds, holdSeconds, fadeSeconds)` returns the alpha in `[0, 1]` the renderer uses for a hit: `0` before the reveal, `1` for `holdSeconds`, then a linear fade. Under reduced motion the renderer halves `fadeSeconds`, so pass the halved value to match it.
+
+These are pure math and do not validate their inputs. Pass finite values, a `pixelsPerMeter` and `pulseSpeed` above `0`, and non-negative distances and durations; otherwise the result is unspecified and may be `NaN`.
+
+```ts
+import { DEFAULT_TUNING, hitOpacity, revealTime, worldToScreen } from '@echocore/core';
+
+// When the app calls sonar.pulse(probe(scene, listener.position, ...)), with the renderer created above (default timing):
+const t0 = performance.now() / 1000;
+const d = Math.hypot(emitter.position.x - listener.position.x, emitter.position.y - listener.position.y);
+const revealAt = revealTime(t0, d, 1 / DEFAULT_TUNING.delayPerMeter);
+
+// Each frame, while the marker should show:
+const alpha = hitOpacity(performance.now() / 1000, revealAt, 0.3, 1.2); // 0.6 under reduced motion
+const { x, y } = worldToScreen(listener, emitter.position, canvas.width, canvas.height, 20 * dpr);
+```
 
 ## API overview
 
@@ -150,7 +180,7 @@ sonar.dispose();
 | --- | --- | --- |
 | `normalizeAngle(radians)` | function | Any finite angle to `(-PI, PI]`, in radians |
 | `Vec2`, `Wall`, `Emitter`, `Listener`, `Scene`, `SceneMeta` | types | Scene model; positions in meters, `heading` in radians |
-| `parseScene(input)` | function | Validates parsed `.echocore.json`; returns `ParseSceneResult`, never throws for bad data |
+| `parseScene(input)` | function | Validates the output of `JSON.parse` as a scene; returns `ParseSceneResult`, never throws for JSON data |
 | `serializeScene(scene)` | function | Canonical `.echocore.json` text |
 | `SCENE_LIMITS` | constant | Format limits, for example bounds up to 1000 m, 2000 walls, 500 emitters, walls at least 0.001 m long |
 | `ParseSceneResult`, `SceneError` | types | `{ ok: true, scene }` or `{ ok: false, errors }`; each error has a `path` and a `message` |
@@ -167,7 +197,11 @@ sonar.dispose();
 | `createAudioEngine(options?)` | function | Returns an `AudioEngine`; call from a user gesture |
 | `AudioEngine`, `AudioEngineOptions` | types | `resume`, `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `dispose`; `context`, `maxVoices`, `masterGain` |
 | `createSonarRenderer(canvas, options?)` | function | Returns a `SonarRenderer` drawing on a Canvas 2D context |
-| `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | types | `setView`, `pulse`, `setDirectionCues`, `start`, `stop`, `dispose`; speeds in m/s, times in seconds |
+| `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | types | `setView`, `pulse`, `setDirectionCues`, `start`, `stop`, `dispose`; speeds in m/s, times in seconds; `DirectionCue.bearing` is a relative bearing in radians, like `SpatialCue.bearing` |
+| `worldToScreen(listener, point, width, height, pixelsPerMeter)` | function | World point (m) to canvas pixels in the renderer's view; no validation |
+| `ScreenPoint` | type | `{ x, y }` in canvas pixels, `y` down |
+| `revealTime(t0Seconds, distanceMeters, pulseSpeed)` | function | Seconds at which a pulse ring reaches a distance; no validation |
+| `hitOpacity(tSeconds, revealAtSeconds, holdSeconds, fadeSeconds)` | function | The renderer's hit alpha in `[0, 1]` over time; no validation |
 
 Every export has TSDoc with units and error behavior.
 
