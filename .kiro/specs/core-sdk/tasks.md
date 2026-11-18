@@ -121,33 +121,33 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.3_
   - [x] 6.6 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and `pnpm --filter @echocore/core pack --dry-run` includes the README. The canvas manual checklist in the design is deferred to the EchoCrypt integration (owner decision).
 
-- [ ] 7. Core hardening after the whole-SDK review
-  - [ ] 7.1 Probe and occlusion: tests first, then the tolerance and origin fixes
+- [x] 7. Core hardening after the whole-SDK review
+  - [x] 7.1 Probe and occlusion: tests first, then the tolerance and origin fixes
     - Tests first: add grazing rays (`|sin|` just above `1e-6`) and rays aimed just past the endpoints of long walls to the probe edge-case generator; add a short-wall arbitrary (`[0.001, 0.01]` m at large coordinates) to the edge-case scene generator; make Property 6 also assert that the hit normal faces the incoming ray after the first segment; add the two review counterexamples as fixed regression examples; change the "origin on a wall" example to the new rule. Confirm the new checks fail on the current code where they should.
     - Then implement: `PARALLEL_TOLERANCE = 1e-6`; endpoint slack in meters (`1e-9 / |E|` in `u`); `tMin = 1e-9` m on the first segment too; replace the per-wall `Math.hypot` parallel test with a squared comparison (no behavior change beyond last-bit rounding).
     - _Requirements: R5.3, R5.4, R5.6, R6.3_
     - _Properties: 4, 5, 6, 7_
-  - [ ] 7.2 Scene format: error paths and contract wording
+  - [x] 7.2 Scene format: error paths and contract wording
     - Tests first: the missing-version message; bracket-form paths for non-identifier unknown keys (update the existing raw-key test).
     - Implement bracket-form paths; read own enumerable keys only; narrow the "never throws" TSDoc to JSON data; add TSDoc to `Scene.walls`, `Scene.emitters`, and `Scene.meta`.
     - _Requirements: R3_
     - _Properties: 2, 3_
-  - [ ] 7.3 Spatial and audio: validation order, float32 range, shared listener check
+  - [x] 7.3 Spatial and audio: validation order, float32 range, shared listener check
     - Tests first: float32 out-of-range cue fields and a non-number `gain` throw `RangeError` from `assertCue`; Properties 11 and 12 use listener headings that include multiples of `2 * PI`.
     - Implement: build the new nodes before silencing a stolen voice; the float32 check for cue fields, positions, and headings; `typeof gain === "number"`; `dispose` does not reject on an already closed own context; one shared internal listener check in `geometry.ts` used by `spatialize`, `relativeBearing`, and the engine (the renderer adopts it in 7.4); the TSDoc notes from the design (suspended context, direct-sound delay, default listener, `maxVoices` cap).
     - _Requirements: R7, R8.9_
     - _Properties: 11, 12_
-  - [ ] 7.4 Sonar renderer: echo-synced default, public helpers, pulse validation, trails
+  - [x] 7.4 Sonar renderer: echo-synced default, public helpers, pulse validation, trails
     - Tests first: `trailPairs` example tests per the design; a test that the default `pulseSpeed` equals `1 / DEFAULT_TUNING.delayPerMeter` if it can be observed without a canvas, otherwise state why not.
     - Implement: the default `pulseSpeed`; `trailPairs` in `sonar-schedule.ts` used by the renderer; `pulse` validation; `dispose` clears the canvas; `stop` TSDoc (the last frame stays visible); the renderer uses the shared listener check; export `worldToScreen`, `revealTime`, `hitOpacity`, and `ScreenPoint` from `src/index.ts` with public-quality TSDoc stating units and preconditions.
     - _Requirements: R9, R10.1, R10.2_
-  - [ ] 7.5 Packaging and CI
+  - [x] 7.5 Packaging and CI
     - `prepack` runs the build; the build clears `dist` first with a cross-platform command; top-level `types`; `./package.json` in `exports`; CI runs `pnpm build` and `pnpm --filter @echocore/core pack --dry-run` after typecheck and test.
     - _Requirements: R1.5, R1.6, R1.8_
-  - [ ] 7.6 Docs in sync
+  - [x] 7.6 Docs in sync
     - Root `README.md` status line; `packages/core/README.md` for the new exports, the echo-synced `pulseSpeed`, direct-sound `delaySeconds: 0`, `setListener` and `setView` taking the same listener, `DirectionCue.bearing` equal to `SpatialCue.bearing`, and the narrowed `parseScene` contract; mark the API sketch in `docs/product-brief.md` as superseded by the `core-sdk` design. Use the `jl-doc-steward` skill.
     - _Requirements: R10.3_
-  - [ ] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
+  - [x] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @echocore/core pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
 
 ## Notes
 
