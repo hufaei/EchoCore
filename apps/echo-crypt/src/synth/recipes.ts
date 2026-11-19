@@ -8,7 +8,7 @@
  * variant by up to that fraction.
  */
 import type { BusId } from '../mixer';
-import { KEY_EXCEPTIONS_HZ, D_MINOR_HZ as N, semitones } from '../scale';
+import { KEY_EXCEPTIONS_HZ, D_MINOR_HZ as N } from '../scale';
 import type { Floor } from '../level';
 import type { Gait } from '../player';
 import type { Mood, SyllablePool } from '../murmur';
@@ -325,6 +325,3 @@ export type SoundId = string;
 /** Variant pools for the picker, from the recipes. */
 export const POOLS: Readonly<Record<string, { readonly variants: number; readonly pitchPercent: number }>> =
   Object.fromEntries(RECIPE_LIST.map((r) => [r.id, { variants: r.variants, pitchPercent: r.pitchPercent }]));
-
-/** The ratio a whisper bend reaches, for the renderer. */
-export const bendRatio = (semitonesUp: number): number => semitones(semitonesUp);

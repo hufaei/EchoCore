@@ -175,8 +175,10 @@ export function planEventSounds(events: readonly SimEvent[], ctx: EventContext):
         break;
     }
   }
-  if (!ctx.huntingBefore && ctx.huntingAfter) requests.push(headLocked('huntEnter', listener, picker, mix));
-  if (ctx.huntingBefore && !ctx.huntingAfter) requests.push(headLocked('huntExit', listener, picker, mix));
+  // A win while hunted also resolves the hunt tone; a loss is covered by the death sting.
+  const won = events.some((e) => e.kind === 'won');
+  if (!ctx.huntingBefore && ctx.huntingAfter && !won) requests.push(headLocked('huntEnter', listener, picker, mix));
+  if (ctx.huntingBefore && (!ctx.huntingAfter || won)) requests.push(headLocked('huntExit', listener, picker, mix));
   return { requests, snapshots };
 }
 
@@ -207,7 +209,7 @@ export function planLoops(ctx: LoopContext): readonly LoopRequest[] {
 
   const ambience = ambienceId(ctx.floor);
   const ambienceFade = clamp01((mix.now - ctx.levelStartSeconds) / AMBIENCE_FADE_IN_SECONDS);
-  loops.push({ loopId: 'ambience', soundId: ambience, variant: 0, position: ahead, cue: mixCue(ambience, headLockedCue(1, 1), mix, ambienceFade, 1) });
+  loops.push({ loopId: `ambience:${ctx.floor}`, soundId: ambience, variant: 0, position: ahead, cue: mixCue(ambience, headLockedCue(1, 1), mix, ambienceFade, 1) });
 
   for (const w of ctx.wraiths) {
     if (w.mode === 'dormant') continue;

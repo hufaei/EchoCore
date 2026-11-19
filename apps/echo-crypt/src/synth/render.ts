@@ -19,20 +19,26 @@ type Rng = () => number;
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-/** Attack, exponential decay, AM, and a 10 ms release to silence at the end, as a gain curve. */
-function envelopeCurve(duration: number, attack: number, decay: number | null, gain: number, am?: { hz: number; depth: number }): Float32Array {
+/**
+ * Attack, exponential decay, AM, and a 10 ms release to silence at the end, as a gain curve. A loop
+ * layer has neither attack nor release: the engine fades loops in and out, and an envelope edge
+ * inside the seam crossfade would dip every cycle.
+ */
+function envelopeCurve(duration: number, attack: number, decay: number | null, gain: number, am?: { hz: number; depth: number }, loop = false): Float32Array {
   const n = Math.max(8, Math.ceil(duration * CURVE_RATE));
   const curve = new Float32Array(n);
   const release = Math.min(0.01, duration / 4);
   for (let i = 0; i < n; i++) {
     const t = (i / (n - 1)) * duration;
-    let v = t < attack ? t / attack : decay === null ? 1 : Math.exp(-(t - attack) / decay);
-    if (t > duration - release) v *= Math.max(0, (duration - t) / release);
+    let v = loop ? 1 : t < attack ? t / attack : decay === null ? 1 : Math.exp(-(t - attack) / decay);
+    if (!loop && t > duration - release) v *= Math.max(0, (duration - t) / release);
     if (am !== undefined) v *= 1 - am.depth * 0.5 * (1 - Math.cos(2 * Math.PI * am.hz * t));
     curve[i] = v * gain;
   }
-  curve[0] = 0;
-  curve[n - 1] = 0;
+  if (!loop) {
+    curve[0] = 0;
+    curve[n - 1] = 0;
+  }
   return curve;
 }
 
@@ -58,7 +64,7 @@ function shaped(ctx: BaseAudioContext, at: number, duration: number, curve: Floa
   return g;
 }
 
-function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, rng: Rng, extend: number): void {
+function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, rng: Rng, extend: number, loop: boolean): void {
   const jitter = layer.jitter ?? 0.1;
   const count = layer.repeat === undefined ? 1 : layer.repeat.min + Math.floor(rng() * (layer.repeat.max - layer.repeat.min + 1));
   for (let k = 0; k < count; k++) {
@@ -72,26 +78,35 @@ function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, r
       filter.frequency.setValueAtTime(hz, at);
       filter.frequency.exponentialRampToValueAtTime(layer.sweepToHz * (hz / layer.hz), at + layer.durationSeconds);
     }
-    const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, layer.decaySeconds, layer.gain, layer.am));
+    const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, layer.decaySeconds, layer.gain, layer.am, loop));
     source.connect(filter).connect(env).connect(out);
     source.start(at);
   }
 }
 
-function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loop: boolean, extend: number): void {
-  const at = layer.startSeconds;
+/** A factor in `[1 - spread, 1 + spread]` from the variant's RNG. */
+const vary = (rng: Rng, spread: number): number => 1 + spread * (2 * rng() - 1);
+
+/**
+ * A tonal layer. The variant's RNG moves timbre and timing, never pitch, so every variant stays in
+ * key: partial levels by 20 %, decay by 10 %, a later onset by up to 5 ms, formant targets by 10 %,
+ * and vibrato depth by 20 % (its rate keeps whole cycles in a loop).
+ */
+function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loop: boolean, extend: number, rng: Rng): void {
+  const at = layer.startSeconds > 0 ? layer.startSeconds + 0.005 * (2 * rng() - 1) : 0;
   const duration = layer.durationSeconds + extend;
   const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: layer.lowpassHz, Q: 0.707 });
   if (layer.lowpassToHz !== undefined) {
     lowpass.frequency.setValueAtTime(layer.lowpassHz, at);
     lowpass.frequency.exponentialRampToValueAtTime(layer.lowpassToHz, at + layer.durationSeconds);
   }
-  const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, layer.decaySeconds, layer.gain));
-  const partials: readonly (readonly [number, number])[] = [[1, 1], ...(layer.partials ?? [])];
+  const decay = layer.decaySeconds === null ? null : layer.decaySeconds * vary(rng, 0.1);
+  const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, decay, layer.gain, undefined, loop));
+  const partials: readonly (readonly [number, number])[] = [[1, 1], ...(layer.partials ?? []).map(([r, g]) => [r, g * vary(rng, 0.2)] as const)];
   let vibrato: GainNode | null = null;
   if (layer.vibrato !== undefined) {
     const lfo = new OscillatorNode(ctx, { frequency: layer.vibrato.hz });
-    vibrato = new GainNode(ctx, { gain: layer.vibrato.cents });
+    vibrato = new GainNode(ctx, { gain: layer.vibrato.cents * vary(rng, 0.2) });
     lfo.connect(vibrato);
     lfo.start(at);
   }
@@ -112,13 +127,14 @@ function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loo
     // A little of the body plus the formant peaks, sweeping over the layer (there and back in a loop).
     lowpass.connect(new GainNode(ctx, { gain: 0.3 })).connect(env);
     for (const f of layer.formants) {
+      const toHz = f.toHz * vary(rng, 0.1);
       const band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f.fromHz, Q: f.q });
       band.frequency.setValueAtTime(f.fromHz, at);
       if (loop) {
-        band.frequency.linearRampToValueAtTime(f.toHz, at + layer.durationSeconds / 2);
+        band.frequency.linearRampToValueAtTime(toHz, at + layer.durationSeconds / 2);
         band.frequency.linearRampToValueAtTime(f.fromHz, at + layer.durationSeconds);
       } else {
-        band.frequency.linearRampToValueAtTime(f.toHz, at + layer.durationSeconds);
+        band.frequency.linearRampToValueAtTime(toHz, at + layer.durationSeconds);
       }
       lowpass.connect(band).connect(new GainNode(ctx, { gain: 2 })).connect(env);
     }
@@ -132,29 +148,29 @@ function shepardWindow(p: number, peak: number): number {
   return p < peak ? 0.5 - 0.5 * Math.cos((Math.PI * p) / peak) : 0.5 + 0.5 * Math.cos((Math.PI * (p - peak)) / (1 - peak));
 }
 
-function renderShepard(ctx: BaseAudioContext, out: AudioNode, layer: ShepardLayer, loopSeconds: number, extend: number): void {
-  const total = loopSeconds + extend;
+/**
+ * Samples of an exactly periodic Shepard-Risset glide, computed directly so the wrap is exact:
+ * voice `k` rises from `base * 2^k` to `base * 2^(k+1)` over the loop, and voice `k + 1` starts at
+ * the phase voice `k` reaches at the end. The window is zero at both ends of the range, so the
+ * voice that leaves the top and the one that enters at the bottom are silent at the seam.
+ */
+function shepardSamples(layer: ShepardLayer, loopSeconds: number, length: number): Float32Array {
+  const samples = new Float32Array(length);
   const peak = Math.log2(layer.centerHz / layer.baseHz) / layer.octaves;
-  const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 2500, Q: 0.707 });
-  lowpass.connect(out);
-  const n = Math.ceil(total * 200);
+  let startPhase = 0; // cycles
   for (let k = 0; k < layer.octaves; k++) {
-    const osc = new OscillatorNode(ctx, { frequency: layer.baseHz * 2 ** k });
-    // Each voice rises one octave per loop; its gain follows the window over its log position.
-    osc.frequency.setValueAtTime(layer.baseHz * 2 ** k, 0);
-    osc.frequency.exponentialRampToValueAtTime(layer.baseHz * 2 ** (k + total / loopSeconds), total);
-    const curve = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const t = (i / (n - 1)) * total;
-      curve[i] = shepardWindow((k + t / loopSeconds) / layer.octaves, peak) * layer.gain / layer.octaves * 2;
+    const f0 = layer.baseHz * 2 ** k;
+    // Phase of an exponential glide: f0 * L / ln 2 * (2^(t/L) - 1) cycles.
+    const span = (f0 * loopSeconds) / Math.LN2;
+    for (let i = 0; i < length; i++) {
+      const u = i / SAMPLE_RATE / loopSeconds;
+      const phase = startPhase + span * (2 ** u - 1);
+      samples[i]! += Math.sin(2 * Math.PI * phase) * shepardWindow((k + u) / layer.octaves, peak) * layer.gain;
     }
-    const g = new GainNode(ctx, { gain: 0 });
-    g.gain.setValueCurveAtTime(curve, 0, total);
-    osc.connect(g).connect(lowpass);
-    osc.start(0);
+    startPhase = (startPhase + span) % 1;
   }
+  return samples;
 }
-
 function renderSyllable(ctx: BaseAudioContext, out: AudioNode, layer: SyllableLayer, rng: Rng): void {
   const [minSeconds, maxSeconds] = layer.durationSeconds;
   const duration = lerp(minSeconds, maxSeconds, rng());
@@ -192,10 +208,10 @@ function renderSyllable(ctx: BaseAudioContext, out: AudioNode, layer: SyllableLa
 }
 
 function renderLayer(ctx: BaseAudioContext, out: AudioNode, recipe: Recipe, layer: Layer, rng: Rng, extend: number): void {
-  if (layer.kind === 'noise') renderNoise(ctx, out, layer, rng, extend);
-  else if (layer.kind === 'tone') renderTone(ctx, out, layer, recipe.loop, extend);
-  else if (layer.kind === 'shepard') renderShepard(ctx, out, layer, recipe.seconds, extend);
-  else renderSyllable(ctx, out, layer, rng);
+  if (layer.kind === 'noise') renderNoise(ctx, out, layer, rng, extend, recipe.loop);
+  else if (layer.kind === 'tone') renderTone(ctx, out, layer, recipe.loop, extend, rng);
+  else if (layer.kind === 'syllable') renderSyllable(ctx, out, layer, rng);
+  // Shepard layers are summed in JS after rendering (see shepardSamples).
 }
 
 /** Renders one variant of a recipe into a peak-normalized mono buffer; loops are crossfaded at the seam. */
@@ -215,11 +231,20 @@ export async function renderVariant(recipe: Recipe, variant: number): Promise<Au
   const target = result.getChannelData(0);
   target.set(data.subarray(0, finalLength));
   if (recipe.loop) {
+    // Noise is uncorrelated across the seam, so it needs an equal-power fade to avoid a dip;
+    // periodic tones are correlated, so an equal-gain fade keeps their level.
+    const equalPower = recipe.layers.some((l) => l.kind === 'noise');
     const fade = Math.min(Math.floor(LOOP_CROSSFADE_SECONDS * SAMPLE_RATE), data.length - finalLength);
     for (let i = 0; i < fade; i++) {
       const t = i / fade;
-      target[i] = data[i]! * t + data[finalLength + i]! * (1 - t);
+      const [inGain, outGain] = equalPower ? [Math.sin((t * Math.PI) / 2), Math.cos((t * Math.PI) / 2)] : [t, 1 - t];
+      target[i] = data[i]! * inGain + data[finalLength + i]! * outGain;
     }
+  }
+  for (const layer of recipe.layers) {
+    if (layer.kind !== 'shepard') continue;
+    const glide = shepardSamples(layer, recipe.seconds, finalLength);
+    for (let i = 0; i < finalLength; i++) target[i] = target[i]! + glide[i]!;
   }
   let peak = 0;
   for (let i = 0; i < target.length; i++) peak = Math.max(peak, Math.abs(target[i]!));

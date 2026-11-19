@@ -83,9 +83,8 @@ function renderStorageNote(): void {
 }
 
 export interface SettingsHandlers {
+  /** The flags are read from `settings` where they are used; only the volume needs an action. */
   onVolume(volume: number): void;
-  onReducedIntensity(on: boolean): void;
-  onCaptions(on: boolean): void;
 }
 
 /** Builds the volume slider and the two checkboxes in every `[data-settings]` container. */
@@ -123,7 +122,6 @@ export function buildSettings(settings: Settings, handlers: SettingsHandlers): {
     ri.addEventListener('change', () => {
       settings.reducedIntensity = ri.checked;
       storage.write(STORAGE_KEYS.reducedIntensity, String(ri.checked));
-      handlers.onReducedIntensity(ri.checked);
       sync();
     });
     row('Reduced intensity', ri);
@@ -134,7 +132,6 @@ export function buildSettings(settings: Settings, handlers: SettingsHandlers): {
     cap.addEventListener('change', () => {
       settings.captions = cap.checked;
       storage.write(STORAGE_KEYS.captions, String(cap.checked));
-      handlers.onCaptions(cap.checked);
       sync();
     });
     row('Sound captions', cap);

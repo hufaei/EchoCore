@@ -133,7 +133,7 @@ describe('planLoops', () => {
   it('fades the ambience in over 2 s from the level start (the app-side long fade)', () => {
     const level = labLevel();
     const start = 50;
-    const at = (now: number) => loopGain(loopContext(level, { levelStartSeconds: start, mix: mixAt(now) }), 'ambience');
+    const at = (now: number) => loopGain(loopContext(level, { levelStartSeconds: start, mix: mixAt(now) }), `ambience:${level.floor}`);
     // Full gain: the ambience level 0.35 on the ambience bus 0.5 (design sound table and buses).
     const full = 0.35 * 0.5;
     expect(at(start)).toBe(0);
@@ -149,6 +149,6 @@ describe('planLoops', () => {
       doorOpeningSinceSeconds: 99,
     }));
     expect(loops.length).toBeLessThanOrEqual(8);
-    expect(loops.map((l) => l.loopId).sort()).toEqual(['ambience', 'doorGrind', 'hunt', 'moan:a', 'moan:b', 'moan:c']);
+    expect(loops.map((l) => l.loopId).sort()).toEqual([`ambience:${level.floor}`, 'doorGrind', 'hunt', 'moan:a', 'moan:b', 'moan:c']);
   });
 });

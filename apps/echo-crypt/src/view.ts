@@ -32,10 +32,12 @@ export interface OverlayFrame {
   readonly hearing: HearingOverlayModel | null;
 }
 
+/**
+ * One view per level: the renderer has no "clear pulses", so each level start gets a new, started
+ * renderer, and leaving a level disposes it.
+ */
 export interface GameView {
   readonly sonar: SonarRenderer;
-  /** Disposes the renderer and creates a started one (every level start: there is no "clear pulses"). */
-  resetSonar(): void;
   draw(frame: OverlayFrame): void;
   dispose(): void;
 }
@@ -74,7 +76,7 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
       canvas.height = Math.round(canvas.clientHeight * dpr);
     }
   };
-  const observer = new ResizeObserver(() => {
+  const onSizeOrRatio = (): void => {
     const next = window.devicePixelRatio || 1;
     if (next !== dpr) {
       // A new ratio changes pixelsPerMeter, which only a new renderer can take.
@@ -82,10 +84,20 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
       sonar.dispose();
       sonar = makeSonar();
       if (lastListener !== null) sonar.setView(lastListener);
+      watchRatio();
     }
     resize();
-  });
+  };
+  const observer = new ResizeObserver(onSizeOrRatio);
   observer.observe(sonarCanvas);
+  // A ratio change at the same CSS size (another monitor, zoom) fires no resize, so watch it directly.
+  let ratioQuery: MediaQueryList | null = null;
+  const watchRatio = (): void => {
+    ratioQuery?.removeEventListener('change', onSizeOrRatio);
+    ratioQuery = matchMedia(`(resolution: ${dpr}dppx)`);
+    ratioQuery.addEventListener('change', onSizeOrRatio);
+  };
+  watchRatio();
   resize();
 
   const ppm = (): number => PIXELS_PER_METER_CSS * dpr;
@@ -163,10 +175,6 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
     get sonar() {
       return sonar;
     },
-    resetSonar() {
-      sonar.dispose();
-      sonar = makeSonar();
-    },
     draw(frame) {
       const { listener, now } = frame;
       lastListener = listener;
@@ -237,6 +245,7 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
     },
     dispose() {
       observer.disconnect();
+      ratioQuery?.removeEventListener('change', onSizeOrRatio);
       sonar.dispose();
       overlay.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
     },

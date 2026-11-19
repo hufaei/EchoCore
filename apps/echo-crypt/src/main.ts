@@ -55,7 +55,7 @@ let bankFailed = false;
 let bankProgress = 0;
 const bankWaiters: (() => void)[] = [];
 let audio: GameAudio = createGameAudio(null, null);
-let audioStarted = false;
+let audioStart: Promise<void> | null = null;
 /** Captions turn on for the session when audio fails (R2.8). */
 let captionsForced = false;
 
@@ -83,7 +83,6 @@ void renderBank(RECIPE_LIST, (p) => {
 // ---------------------------------------------------------------------------------------------
 // Menus
 
-let returnScreen: ScreenId = 'title';
 let current: ScreenId = 'title';
 
 function goto(id: ScreenId): void {
@@ -120,10 +119,10 @@ function showLevels(): void {
 /** Menus place the engine listener here, so head-locked menu sounds sit 1 m ahead of it. */
 const listenerForMenus: Listener = { position: { x: 0, y: 0 }, heading: -Math.PI / 2 };
 
-function playMenuSound(id: string): void {
+function playMenuSound(id: string, listener: Listener = listenerForMenus): void {
   if (!audio.available) return;
-  audio.setListener(listenerForMenus);
-  audio.play(planHeadLocked(id, listenerForMenus, picker, mixNow()));
+  audio.setListener(listener);
+  audio.play(planHeadLocked(id, listener, picker, mixNow()));
 }
 
 const menuSound = (id: 'uiMove' | 'uiSelect' | 'uiBack'): void => {
@@ -140,8 +139,6 @@ const settingsUi = buildSettings(settings, {
     audio.setVolume(v);
     menuSound('uiMove');
   },
-  onReducedIntensity: () => undefined,
-  onCaptions: () => undefined,
 });
 buildControls();
 
@@ -165,7 +162,7 @@ $('btn-settings').addEventListener('click', () => {
 for (const back of document.querySelectorAll<HTMLButtonElement>('[data-back]')) {
   back.addEventListener('click', () => {
     menuSound('uiBack');
-    goto(returnScreen);
+    goto('title');
   });
 }
 document.addEventListener('focusin', (e) => {
@@ -177,11 +174,13 @@ document.addEventListener('focusin', (e) => {
 
 function waitForBank(): Promise<void> {
   if (bank !== null || bankFailed) return Promise.resolve();
-  const prepare = $('prepare');
-  prepare.hidden = false;
+  // A modal on every screen (R2.4); it also blocks further clicks while it waits.
+  const prepare = $<HTMLDialogElement>('dlg-prepare');
   ($('prepare-bar') as HTMLProgressElement).value = bankProgress;
+  prepare.addEventListener('cancel', (e) => e.preventDefault());
+  prepare.showModal();
   return new Promise((resolve) => bankWaiters.push(() => {
-    prepare.hidden = true;
+    prepare.close();
     resolve();
   }));
 }
@@ -206,9 +205,13 @@ function notice(text: string): Promise<void> {
   });
 }
 
-async function startAudio(): Promise<void> {
-  if (audioStarted) return;
-  audioStarted = true;
+/** Memoized: the first play gesture creates the engine; later calls wait for the same start. */
+function startAudio(): Promise<void> {
+  audioStart ??= createAudioOnce();
+  return audioStart;
+}
+
+async function createAudioOnce(): Promise<void> {
   let engine = null;
   try {
     engine = createEngine(settings.volume);
@@ -231,10 +234,18 @@ async function startAudio(): Promise<void> {
   }
 }
 
+/** True while a start from a menu waits for audio, so a second click cannot start a second level. */
+let starting = false;
+
 async function startFromMenu(index: number): Promise<void> {
-  if (!playableIndex(index)) return;
-  await startAudio();
-  startLevel(index);
+  if (starting || !playableIndex(index)) return;
+  starting = true;
+  try {
+    await startAudio();
+    startLevel(index);
+  } finally {
+    starting = false;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -280,6 +291,8 @@ const overlayCanvas = $<HTMLCanvasElement>('overlay');
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {
   e.preventDefault();
+  // Safari still needs returnValue to ask.
+  e.returnValue = '';
 }
 
 function startLevel(index: number): void {
@@ -302,12 +315,16 @@ function startLevel(index: number): void {
   $('card-kicker').textContent = `Level ${index + 1}`;
   $('card-name').textContent = level.name;
   goto('card');
-  playMenuSound('levelToll');
+  // Head-locked to the player start, where the listener will be when play begins, so the toll does not jump.
+  playMenuSound('levelToll', level.player);
   const s = session;
   const end = (): void => {
     window.removeEventListener('keydown', skip, true);
     clearTimeout(timer);
-    if (session === s && !s.started) beginPlay(s);
+    if (session !== s || s.started) return;
+    beginPlay(s);
+    // A blur or a hidden tab during the card still pauses (R4.8).
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) pause();
   };
   const skip = (e: KeyboardEvent): void => {
     e.preventDefault();
@@ -320,8 +337,7 @@ function startLevel(index: number): void {
 function beginPlay(s: Session): void {
   s.started = true;
   goto('play');
-  if (view === null) view = createView(sonarCanvas, overlayCanvas, reducedMotion);
-  else view.resetSonar();
+  view = createView(sonarCanvas, overlayCanvas, reducedMotion);
   const now = nowSeconds();
   s.levelStart = now;
   s.lastFrame = now;
@@ -560,9 +576,10 @@ function pause(): void {
   audio.startSnapshot('pause', nowSeconds());
   if (document.pointerLockElement !== null) document.exitPointerLock();
   settingsUi.sync();
+  // Announced before the modal makes the live region inert.
+  announce('Paused');
   pauseDialog.showModal();
   $('btn-resume').focus();
-  announce('Paused');
 }
 
 function resume(): void {
@@ -633,7 +650,6 @@ for (const id of ['btn-win-levels', 'btn-lose-levels']) {
   $(id).addEventListener('click', () => {
     closeEndDialogs();
     leaveLevel();
-    returnScreen = 'title';
     showLevels();
   });
 }
@@ -692,6 +708,10 @@ window.addEventListener('pagehide', () => {
   view?.dispose();
   view = null;
   audio.dispose();
+});
+// A page restored from the back/forward cache has a disposed engine; start fresh.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload();
 });
 
 // ---------------------------------------------------------------------------------------------

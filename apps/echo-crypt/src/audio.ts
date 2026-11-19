@@ -12,7 +12,6 @@ import type { SoundBank } from './synth/render';
 
 export interface GameAudio {
   readonly available: boolean;
-  readonly engine: AudioEngine | null;
   play(request: SoundRequest): void;
   /** Starts new loops silently and ramps them, updates playing ones, and releases the rest. */
   syncLoops(loops: readonly LoopRequest[], now: number): void;
@@ -47,7 +46,6 @@ export function createGameAudio(engine: AudioEngine | null, bank: SoundBank | nu
 
   return {
     available: ok,
-    engine,
     play(request) {
       if (!ok) return;
       const b = buffer(request.soundId, request.variant);
@@ -58,13 +56,8 @@ export function createGameAudio(engine: AudioEngine | null, bank: SoundBank | nu
       if (!ok) return;
       const ids = new Set(wanted.map((r) => r.loopId));
       for (const r of wanted) {
-        let voice = loops.get(r.loopId);
-        if (voice !== undefined && (voice.request.soundId !== r.soundId || voice.request.variant !== r.variant)) {
-          // Same id, different sound (a new level reusing "ambience"): replace the old loop.
-          engine.stopLoop(r.loopId);
-          loops.delete(r.loopId);
-          voice = undefined;
-        }
+        // Loop ids name one sound (`ambience:<floor>`, `moan:<wraith>`), so a reused id never needs a new buffer.
+        const voice = loops.get(r.loopId);
         if (voice === undefined) {
           const b = buffer(r.soundId, r.variant);
           // Loops start at gain 0 and ramp to the target in the same frame (R13.13); a refused

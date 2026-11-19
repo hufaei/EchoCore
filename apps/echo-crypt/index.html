@@ -6,6 +6,8 @@
   <title>EchoCrypt</title>
   <meta name="description" content="A stealth-horror escape played by ear. Headphones strongly recommended.">
   <meta name="color-scheme" content="dark">
+  <!-- No favicon file: an empty data URL stops the browser's failed /favicon.ico request. -->
+  <link rel="icon" href="data:,">
 </head>
 <body>
   <div class="fog" aria-hidden="true"><div class="fog-layer a"></div><div class="fog-layer b"></div></div>
@@ -21,11 +23,6 @@
         <button type="button" id="btn-controls">Controls</button>
         <button type="button" id="btn-settings">Settings</button>
       </nav>
-      <p class="status" id="title-status" role="status"></p>
-      <div class="progress" id="prepare" hidden>
-        <p>Preparing sounds</p>
-        <progress id="prepare-bar" max="1" value="0" aria-label="Preparing sounds"></progress>
-      </div>
     </section>
 
     <section class="screen menu" id="screen-levels" aria-labelledby="levels-heading" hidden>
@@ -110,6 +107,11 @@
       <button type="button" id="btn-retry" class="primary">Retry (R)</button>
       <button type="button" id="btn-lose-levels">Level select</button>
     </div>
+  </dialog>
+
+  <dialog id="dlg-prepare" aria-labelledby="prepare-text">
+    <p id="prepare-text">Preparing sounds</p>
+    <progress id="prepare-bar" max="1" value="0" aria-labelledby="prepare-text"></progress>
   </dialog>
 
   <dialog id="dlg-notice" aria-labelledby="notice-text">
