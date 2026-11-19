@@ -74,7 +74,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `beacons.ts` | pure | `selectBeacons`, `BeaconDriver`, `createBeaconDriver`, `updateBeacons`, `forgetBeacon`, `beaconCue`, `loopId` |
 | `settings.ts` | pure | `VOLUME_KEY`, `parseStoredVolume`, `stepVolume` |
 | `help.ts` | pure | `helpModel` (key rows and audio mapping text, from `KEY_BINDINGS`) |
-| `synth/recipes.ts` | pure | `SoundId`, `RECIPES` (parameters of every sound as data) |
+| `synth/recipes.ts` | pure | `SoundId`, `SOUNDS` (variants, pitch offset, bus, level), `recipeFor(sound, variant)` (parameters of every sound as data) |
 | `synth/render.ts` | adapter | Renders recipes with `OfflineAudioContext` into a sound bank of `AudioBuffer`s |
 | `audio.ts` | adapter | Owns the `AudioEngine`; plays `SoundRequest`s; applies beacon actions; volume |
 | `overlay.ts` | adapter | Canvas sizing (device pixel ratio), the overlay canvas: landmark markers, listener, north indicator |
@@ -506,11 +506,11 @@ The driver enforces the budget on its own, whatever list it is given (Property 7
 The adapter applies actions:
 
 - `start`: `engine.startLoop(id, loopBuffer(kind), position, { ...cue, gain: 0 })`, then `engine.updateLoop(id, position, cue)` with the target cue in the same frame, and the `beaconEnter` sound at the beacon. When `startLoop` returns `false`, the adapter calls `forgetBeacon` so the id is retried next frame.
-- `release`: `engine.updateLoop(id, position, { ...cue, gain: 0 })` and the `beaconExit` sound at the beacon.
+- `release`: `engine.updateLoop(id, position, { ...cue, gain: 0 })` and the `beaconExit` sound at the beacon. A loop of a previous building (after a load) fades from its last cue without `beaconExit`, because its position means nothing relative to the new listener.
 - `stop`: `engine.stopLoop(id)`.
 - Every frame, every `playing` id gets `engine.updateLoop(id, position, beaconCue(...).cue)`.
 
-`beaconCue`: `s = spatialize(listener, position, wallsBetween(scene, listener.position, position), BEACON_TUNING)`; `cue = { ...s, gain: composeGain(s.gain, LEVEL[kind loop], BUS.beacon, duck) }`; `spatialGain = s.gain`, the gain from distance and walls alone, before the sound level, the bus, and the duck. The edge cue strength uses `spatialGain` (see "Visual design"), so it reaches its full range and does not dip while beacons duck. `BEACON_TUNING` fixes the pitch at 1, so the loop stays in key.
+`beaconCue`: `s = spatialize(listener, position, wallsBetween(scene, listener.position, position), BEACON_TUNING)`; `cue = { ...s, gain: composeGain(s.gain, SOUNDS[loop sound of the kind].level, BUS.beacon, duck) }`; `spatialGain = s.gain`, the gain from distance and walls alone, before the sound level, the bus, and the duck. The edge cue strength uses `spatialGain` (see "Visual design"), so it reaches its full range and does not dip while beacons duck. `BEACON_TUNING` fixes the pitch at 1, so the loop stays in key.
 
 M toggles `beaconsOn` (default on, and on again after every building load). Turning beacons off releases every loop through the same driver, so each one plays its exit sound and fades.
 
@@ -752,13 +752,13 @@ export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const
 
 - A gentler rolloff (0.5) keeps far echoes and beacons audible; a rear factor of 0.1 makes sources behind clearly duller (20 kHz becomes 2 kHz, and with one wall 300 Hz, the tuning's floor), so "behind" has a timbre (R15.6). Beacons through one wall fall to a 2 kHz cutoff and 0.4 gain. These are starting values for the listening pass (task 6.1).
 - `composeGain(...factors)`: each factor is clamped to `[0, 1]` (`NaN` becomes `0`), and the result is their product, so it is always in `[0, 1]` (R15.5, Property 8).
-- `duckFactor(now, snapshot)` with `snapshot = { startSeconds, endSeconds } | null`: `1` without a snapshot, before `startSeconds`, or after `endSeconds + 0.3`; a linear ramp from 1 to 0.708 over `[startSeconds, startSeconds + 0.08]`; `0.708` until `endSeconds`; a linear ramp back to 1 over `[endSeconds, endSeconds + 0.3]`. The busy rule allows one snapshot at a time. The factor multiplies only beacon loop gains.
+- `duckFactor(now, snapshot)` with `snapshot = { startSeconds, endSeconds } | null`: `1` without a snapshot, before `startSeconds`, or after `endSeconds + 0.3`; a linear ramp from 1 to 0.708 over `[startSeconds, startSeconds + 0.08]`; `0.708` until `endSeconds`; a linear ramp back to 1 over `[endSeconds, endSeconds + 0.3]`. Formally, `duckFactor = max(down(now), up(now))`, where `down` is 1 until `startSeconds`, falls linearly to 0.708 at `startSeconds + 0.08`, and stays there, and `up` is 0.708 until `endSeconds`, rises linearly to 1 at `endSeconds + 0.3`, and stays there. This equals the description above for snapshots of at least 80 ms, and for a shorter snapshot (a cancelled sweep) it stays continuous and inside `[0.708, 1]`. The busy rule allows one snapshot at a time. The factor multiplies only beacon loop gains.
 
 ### Cues
 
-- `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(LEVEL[sound], BUS[bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
-- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
-- `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL.echo, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
+- `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
+- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
+- `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, SOUNDS.echo.level, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
 - `VariantPicker.next(sound)` returns `{ variant: 0, pitchFactor: 1, levelFactor: 1 }` for a sound whose randomization is "none" in the sound table (`start`, `error`, and the loops). Otherwise it returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
 
 ### Sound table
@@ -767,7 +767,7 @@ All sounds are mono, 48 kHz, synthesized at startup (R15.1). Every one-shot has 
 
 | Sound id | Trigger | Recipe | Variants | Randomization | Position and tuning | Bus | Level |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ping` | Space accepted | Sine glide D6 to A5 over 40 ms, 2 ms attack, exponential decay (time constant 30 ms), 120 ms; seed sets a 2nd harmonic (0 to 15 %) and a 3 ms low-passed noise click (-30 to -24 dB) | 3 | pitch +/-1 %, level 0 to -1.5 dB | head-locked | sonar | 0.35 |
+| `ping` | Space accepted | Sine glide D6 to A5 over 40 ms, 2 ms attack, exponential decay (time constant 30 ms), 120 ms; seed sets a 2nd harmonic (0 to 15 %) and a 3 ms low-passed noise click (-30 to -24 dB; 7 ms with the renderer's 5 ms end fade to silence, which every struck part ends with) | 3 | pitch +/-1 %, level 0 to -1.5 dB | head-locked | sonar | 0.35 |
 | `echo` | Each ping audio-ray hit; each sweep sector hit | Bell-like tone on D5: partials 1, 2, 3 at 1, 0.3, 0.1 (each +/-30 % by seed), 3 ms attack, decay constant 45 ms (+/-15 % by seed), 200 ms, 2-pole low-pass at 5 kHz | 4 | pitch: quantized cue pitch x (1 +/- 1 %), level 0 to -1.5 dB | hit point, `ECHO_TUNING`; ping keeps the cue delay, sweep none | sonar | 0.7 |
 | `sweepStart` | Enter accepted | Two soft sines, D5 then A5, 60 ms each, overlapping 20 ms, 5 ms attack | 3 | pitch +/-1 %, level | head-locked | sonar | 0.3 |
 | `step` | Accepted step | Noise burst 50 ms band-passed 300 to 1500 Hz, 2 ms attack, decay constant 15 ms, plus a 90 Hz sine thump of 30 ms at -12 dB | 4 | pitch +/-3 %, level | head-locked | ui | 0.25 |
@@ -811,7 +811,7 @@ Notes:
 2. Start (click or key on the button): create the engine in the handler (on failure, announce "audio unavailable" and continue silently); close the notice; await the sound bank (a failed render is treated as audio unavailable); load the Clinic lobby; create the sonar renderer; start the renderer and the frame loop; focus the explorer; play `start`; announce the building.
 3. If `engine.context.state` is still `suspended` after Start, the next handled key calls `engine.resume()`.
 4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand sweep echoes due within 0.05 s to the engine, and pulse the sectors with `now >= start` (see "Sweep"); `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
-5. Building load: cancel the sweep, release every loop through the driver (with `desired = []` for the old serial, then the new building's list next frame), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
+5. Building load: cancel the sweep, release every loop of the old building through the driver (the next `updateBeacons` call desires only the new building's ids, which carry the new serial, so it releases the old loops and starts new ones within the budget), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
 6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`. A `pageshow` with `persisted: true` (a page restored from the back/forward cache after that teardown) reloads the page, so it starts again from the notice.
 
 ## Error handling
