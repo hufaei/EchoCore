@@ -2,7 +2,7 @@
 
 ## Overview
 
-EchoCrypt is a static Vite app in `apps/echo-crypt`. It follows the [shared app conventions](../shared-app-conventions.md) for the workspace, the typecheck and test order, Pages deployment, audio start, sound craft, visuals, and testing. Where this design gives more detail, the detail applies to EchoCrypt only; nothing here overrides the shared file. The sibling [`sonar-sight` design](../sonar-sight/design.md) uses the same synthesis adapter, bus and snapshot model, variant picker, settings persistence, frame loop shape, and overlay canvas; this design keeps those parts the same and names the differences.
+EchoCrypt is a static Vite app in `apps/echo-crypt`. It follows the [shared app conventions](../shared-app-conventions.md) for the workspace, the typecheck and test order, Pages deployment, audio start, sound craft, visuals, and testing. Where this design gives more detail, the detail applies to EchoCrypt only; nothing here overrides the shared file, with one deliberate exception: `pages.yml` builds the core and EchoCrypt explicitly and copies only EchoCrypt's `dist` (R19.1), instead of building "each app that exists". The owner reconciles this with SonarSight when both branches merge. The sibling [`sonar-sight` design](../sonar-sight/design.md) uses the same synthesis adapter, bus and snapshot model, variant picker, settings persistence, frame loop shape, and overlay canvas; this design keeps those parts the same and names the differences.
 
 The app has two layers, like the core:
 
@@ -73,7 +73,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `levels.ts` | pure | `SHIPPED_LEVEL_IDS`, `loadShippedLevels(texts)` returning a playable or unavailable entry per level |
 | `input.ts` | pure | `Command`, `KEY_BINDINGS`, `resolveKey`, `InputLatch`, `pressKey`, `releaseKey`, `addMouseTurn`, `takeFrame`, `InputFrame` |
 | `clock.ts` | pure | `STEP_SECONDS`, `advanceClock`, `interpolateListener` |
-| `hearing.ts` | pure | `Sound`, `HearingRecord`, `perceivedLevel`, `hearSounds` |
+| `hearing.ts` | pure | `Sound`, `HearingRecord`, `Hearer`, `perceivedLevel`, `hearSounds` |
 | `nav.ts` | pure | `NavGrid`, `buildNavGrid`, `cellOf`, `cellCenter`, `isConnected`, `findPath`, `nearestReachableCell` |
 | `player.ts` | pure | `Gait`, `PlayerState`, `gaitOf`, `movePlayer`, `wallContact` |
 | `wraith.ts` | pure | `WraithMode`, `WraithState`, `ALLOWED_TRANSITIONS`, `createWraith`, `stepWraith` |
@@ -82,7 +82,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `threat.ts` | pure | `threatCues` |
 | `captions.ts` | pure | `describeBearing`, `captionFor`, `CaptionQueue` |
 | `hearing-overlay.ts` | pure | `hearingOverlayModel(state)` returning drawing primitives |
-| `mixer.ts` | pure | `BusId`, `composeGain`, `Snapshot`, `SNAPSHOTS`, `busFactor`, `lowpassCap` |
+| `mixer.ts` | pure | `BusId`, `composeGain`, `Snapshot`, `SNAPSHOTS`, `snapshotFactor`, `lowpassCap` |
 | `variants.ts` | pure | `VariantPicker`, `createVariantPicker` (same contract as SonarSight) |
 | `scale.ts` | pure | `D_MINOR_HZ`, `noteHz` |
 | `murmur.ts` | pure | `Mood`, `MOODS`, `MurmurState`, `tickMurmur` |
@@ -150,15 +150,16 @@ Only these exports of `@jltnoorg/echocore` are used.
 | `relativeBearing` | Threat cue bearing, caption directions |
 | `spatialize`, `createTuning`, `Tuning`, `SpatialCue` | Wraith hearing and every world sound cue, with one `GAME_TUNING` |
 | `createAudioEngine`, `AudioEngine` | One engine, created in the Begin handler: `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `setMasterGain`, `resume`, `dispose` |
-| `createSonarRenderer`, `SonarRenderer`, `DirectionCue` | Sonar canvas, clap and stone pulses, red threat arcs |
-| `worldToScreen`, `revealTime`, `hitOpacity` | Overlay markers in the renderer's view and timing |
+| `createSonarRenderer`, `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | Sonar canvas, clap and stone pulses, red threat arcs: `setView`, `pulse`, `setDirectionCues`, `start`, `stop`, `dispose`. The renderer draws only between `start()` and `stop()`, so the app calls `start()` right after creating it |
+| `worldToScreen`, `ScreenPoint`, `revealTime`, `hitOpacity` | Overlay markers in the renderer's view and timing |
+| `ParseSceneResult` | The result type of `parseScene`, read by `parseLevel` |
 
 Core behaviors that shape this design, none of which needs a core change:
 
 - `startLoop` starts at the cue's gain at once and `stopLoop` stops at once. Loops are faded as in SonarSight: start at gain 0 and `updateLoop` to the target in the same frame (the engine ramps with a 0.05 s time constant); fade out with `updateLoop` to gain 0 and `stopLoop` 0.3 s later (R13.13).
 - `updateLoop` does not change the playback rate, so loop pitch is baked into each loop buffer. The rising hunt tone is a seamless Shepard-Risset loop rather than a pitch ramp.
 - `spatialize` gain does not depend on the bearing, only on distance and walls. A wraith therefore hears equally in every direction; its heading only changes the low-pass cutoff, which hearing ignores.
-- `wallsBetween` counts every wall the segment crosses, so a solid block drawn with four walls costs two walls (in and out). Level design accounts for this (see "Hearing through the core").
+- `wallsBetween` counts every wall the segment crosses, so a solid block drawn with four walls usually costs two walls (in and out; see "Hearing through the core" for corners). Level design accounts for this (see "Hearing through the core").
 - The renderer has no "clear pulses" method. On every level start the app disposes the renderer and creates a new one on the same canvas.
 - `pulse` starts a ring at the moment it is called. The app calls it in the frame that handles the clap event and records `t0 = performance.now() / 1000` for its own markers and echo scheduling, so markers, outlines, and echoes share one origin time.
 
@@ -285,7 +286,7 @@ When `scene` is invalid, the bounds and wall checks of positions and `door.wallI
 
 ## Levels
 
-All three levels are fictional and hand-drawn on a 0.5 m grid. The sketches are not to scale; the tables are authoritative. Walls are listed with ids; the JSON files list them in this order. Every door gap is 2 m, wide enough for two walkable lanes of the 0.35 m nav grid. Headings: `0` east, `-1.5707963267948966` north.
+All three levels are fictional and hand-drawn on a 0.5 m grid. The sketches are not to scale; the tables are authoritative. Walls are listed with ids; the JSON files list them in this order. Every door gap is 2 m. On the 0.35 m nav grid a 2 m gap holds four lanes of cell centers; the two outer lanes clear the gap's wall endpoints by about 0.354 m, just above the 0.35 m clearance, so the inner two are the comfortable ones. Headings: `0` east, `-1.5707963267948966` north.
 
 ### 1. The Antechamber (`antechamber`)
 
@@ -369,7 +370,7 @@ Teaches sneaking and listening through walls. Floor `bone`, seed 2002, stones 2,
 - Player (1, 19), heading north. Key (20.5, 5.5). Exit (20.5, 14.5), radius 1.2.
 - Wraith `rattler`: `activate: "start"`, patrol (3, 10), (25, 10), back and forth along the horizontal corridor.
 - Wraith `keeper`: `activate: "start"`, patrol (14, 1), (14, 19), back and forth along the vertical corridor. The two patrols cross at (14, 10).
-- Intended play: walking on bone fills the meter; a clap is heard 14 m down an open corridor. The player sneaks the ring, listens to both wraiths through the stacks (two walls each, so their loops are faint and dull), and times the crossings of the cross.
+- Intended play: bone has the same noise rates as stone, but the long open corridors carry sound far; a clap is heard 14 m down an open corridor. The player sneaks the ring, listens to both wraiths through the stacks (two walls each, so their loops are faint and dull), and times the crossings of the cross.
 
 ### 3. The Bell Crypt (`bell-crypt`)
 
@@ -405,12 +406,15 @@ Teaches stones as decoys. Floor `water`, seed 3003, stones 3, bounds 32 m x 22 m
 | `w-hall-e-s` | (26, 12) | (26, 20) | |
 | `w-vault-n` | (26, 8) | (32, 8) | vault |
 | `w-vault-s` | (32, 14) | (26, 14) | |
-| `w-pillar-<p>-n/e/s/w` | square of side 1 m centered at (11, 6), (11, 16), (21, 6), (21, 16) for `p` = `nw`, `sw`, `ne`, `se` | | 16 walls, clockwise from the north side |
+| `w-pillar-<p>-n/e/s/w` | square of side 1 m centered at (11, 6), (11, 16), (21, 6), (21, 16) for `p` = `nw`, `sw`, `ne`, `se` | | 16 walls, listed pillar by pillar in the order `nw`, `sw`, `ne`, `se`, and within each pillar `n`, `e`, `s`, `w` (clockwise from the north side, each wall running clockwise) |
 | `w-bell-n/e/s/w` | square (15, 10), (17, 10), (17, 12), (15, 12) | | fallen bell |
 
 - Player (3, 11), heading east. Key (24, 4). Exit (29, 11), radius 1.2.
 - Wraith `bellwarden`: `activate: "start"`, threshold 0.01, `speedScale: 1`, patrol (23.5, 11), (23.5, 6.5), (23.5, 11), (23.5, 15.5): a sweep in front of the door that comes within 2.55 m of the key.
 - Intended play: from the entrance, a quiet player (meter at 0) throws a stone toward the south-west pillar. The warden hears the impact (loudness 0.4 at about 13 m in the open, perceived about 0.025, above 0.01), walks there, lingers 3 s, and returns. The player crosses on the north side, takes the key, and uses a second stone before the door, because the door's own sound (loudness 0.3) calls the warden back while the door grinds open for 1.2 s. The third stone is a spare.
+- Water noise: sneaking in water adds 0.02 per second, and the meter decays at 0.15 per second while the player stands still. A player who sneaks without stopping reaches 0.2 after 10 s (heard 16 m away in the open at threshold 0.01) and about 0.48 on the 19 m walk from the hall entrance (6, 11) to the key (about 0.55 from the start point), which the warden hears from anywhere in the open hall (through a pillar or the bell, 2 walls, about 6 m). The level expects stop-and-go: pausing about one second in every seven brings the meter back to 0 each cycle and keeps it at or below about 0.12 (heard within about 9.6 m in the open). Because the sweep passes 2.55 m from the key, stop-and-go alone does not get the key unheard; the lure is still needed.
+- Lure timing: a stone thrown from about (6.5, 11) toward the south-west pillar hits `w-pillar-sw-n` at about 6 m and lands near (10.5, 15.5). The warden hears it from the middle (23.5, 11) and south (23.5, 15.5) points of its sweep (perceived about 0.023 to 0.025, above 0.01), but not from the north point (23.5, 6.5), where two walls lie between (about 0.003). The throw must be timed while the warden is not at its north end. The south-point margin is thin: the line from (23.5, 15.5) to the landing point passes only millimeters north of `w-pillar-se-n` (y = 15.5), so a stone that lands just south of y = 15.5 is behind the south-east pillar from there (2 walls). If playtests find this brittle, move the south patrol point slightly north (for example to (23.5, 15)) in this table first.
+- These two expectations are playtest items in the game-feel checklist; the numbers are tuned there, not here.
 
 ### Level checks
 
@@ -607,8 +611,12 @@ interface HearingRecord {
   readonly walls: number; readonly perceived: number; readonly threshold: number; readonly heard: boolean;
 }
 function perceivedLevel(listener: Listener, sound: Sound, walls: number, tuning: Tuning): number;
-function hearSounds(wraith: WraithState, sounds: readonly Sound[], scene: Scene, tuning: Tuning): readonly HearingRecord[];
+/** The part of a wraith that hearing reads. `WraithState` plus its spec's threshold satisfies it. */
+interface Hearer { readonly id: string; readonly position: Vec2; readonly heading: number; readonly threshold: number }
+function hearSounds(hearer: Hearer, sounds: readonly Sound[], scene: Scene, tuning: Tuning): readonly HearingRecord[];
 ```
+
+`hearSounds` takes a `Hearer` rather than a `WraithState`, so `hearing.ts` does not depend on `wraith.ts` and its tests can be written before the wraith state exists.
 
 Sounds of a step (R8.2): `presence` at the player position with loudness `noise` (after this step's noise rule); `impact` at each landing point with loudness 0.4; `door` at the door wall's midpoint with loudness 0.3, in the step the door starts to open.
 
@@ -636,8 +644,9 @@ Only the rear low-pass changes from `DEFAULT_TUNING`, to make "behind" duller fo
 | Stone impact | 0.4 | 16 m | 6.4 m | 2.6 m |
 | Door starting to open | 0.3 | 12 m | 4.8 m | 1.9 m |
 | Sneaking on stone or bone, meter at 0 | 0 | never | never | never |
+| Sneaking 10 s in water without stopping | 0.2 | 8 m (16 m at threshold 0.01) | 3.2 m | 1.3 m |
 
-The Bell Crypt's threshold of 0.01 doubles every distance. Changing a gain field of `GAME_TUNING` changes both hearing and the mix, by design.
+The Bell Crypt's threshold of 0.01 doubles every distance. `wallsBetween` counts every wall the segment crosses, so a path through a solid block usually costs 2 walls, but a path through a block's corner can cost 3 (both walls at the corner plus the far side), and one that grazes a corner can cost 2 with no interior crossing; captions and the hearing overlay report the counted number. Changing a gain field of `GAME_TUNING` changes both hearing and the mix, by design.
 
 ## Wraith state machine
 
@@ -677,7 +686,7 @@ Allowed transitions (R9.1), at most one per wraith per step:
 Per mode, with speeds multiplied by `speedScale` (R9.7):
 
 - **Dormant:** no hearing, no movement, no sound events; not drawn, not cued, no loops (R9.2).
-- **Patrol (1.0 m/s, R9.3):** walk to `patrol[patrolIndex]`. Arrival within 0.05 m sets `pauseSteps = round((1.5 + r) * 60)` with `r` from `nextRandom`; when the pause ends, `patrolIndex = (patrolIndex + 1) % patrol.length`. A one-point patrol stands guard.
+- **Patrol (1.0 m/s, R9.3):** walk to `patrol[patrolIndex]`. Arrival within 0.05 m sets `pauseSteps = Math.floor((1.5 + r) * 60)` with `r` from `nextRandom`, so the pause is in `[90, 150)` steps (`floor`, not `round`, keeps 150 out); when the pause ends, `patrolIndex = (patrolIndex + 1) % patrol.length`. A one-point patrol stands guard.
 - **Investigate (1.6 m/s):** retarget to the loudest heard sound each step it hears one, and reset `lingerSteps`. `heardPlayerSteps` counts consecutive steps in which the presence was heard and resets to 0 otherwise. "At the target" means within 0.3 m, or the path is used up and the last move was blocked. `lingerSteps` counts steps at the target hearing nothing.
 - **Hunt (2.6 m/s):** while the presence is heard and is the loudest, target the player's current position and record `lastHeardPlayer`. Without the presence, keep moving toward `lastHeardPlayer` and count `unheardPlayerSteps`. On leaving hunt, `heardPlayerSteps = 0`.
 
@@ -697,6 +706,7 @@ Catching (R9.12) is checked in the outcome phase: distance below 0.6 m between c
 - Cost 1 per orthogonal step and `SQRT2` per diagonal (in cells); octile heuristic, which is consistent, so A* returns a shortest path (R9.9). The open set is a binary heap ordered by `(f, h, index)`, and neighbors are expanded in a fixed order (E, SE, S, SW, W, NW, N, NE), so results are deterministic.
 - `findPath(grid, start, goal)` returns the cell chain from `start` to `goal` inclusive, or `null` when `goal` is unreachable. `nearestReachableCell(grid, start, point)` returns the reachable cell whose center is nearest the point (ties by lower index), from the closed set of the failed search. An unreachable target sends the wraith to that cell (R9.9).
 - The start cell is the wraith's own cell when walkable, else the nearest walkable cell with no wall between it and the wraith.
+- Accepted limit: edges are checked only with `wallsBetween === 0`, not for clearance along the segment, so the outer lanes through a 2 m gap pass about 0.25 m from the gap's wall endpoints, closer than the 0.35 m wraith radius. `slideMove` deflects the wraith around the endpoint without crossing the wall, and the 120-step safety valve (see "Wraith state machine") handles a snag. This is accepted for simplicity; the level checks and Property 5 still hold.
 - Replanning: when the target's cell changes, when the path is empty and the target is not reached, on `doorOpen` (the grid is rebuilt, R9.11), and while hunting at most every 15 steps (0.25 s).
 
 Sizes: the Bell Crypt grid is 64 x 44 = 2816 cells; building it is 2816 x 35 distance checks plus about 22,000 `wallsBetween` calls, done at level start and once when the door opens.
@@ -752,14 +762,14 @@ Sound-off counterparts (R12.3):
 | Death sting | Red flash or slow fade, lose screen |
 | Escape | Win screen |
 
-Captions (R12.4), when on: `captionFor(kind, bearing, walls)` gives text such as `Wraith moaning, ahead left, through a wall`. Directions use SonarSight's bands so both apps speak alike: `ahead` for `|b| <= PI/12`, `ahead left/right` up to `3PI/8`, `left/right` up to `5PI/8`, `behind left/right` below `11PI/12`, `behind` from `11PI/12`. Captioned sources: wraith (moan and whispers, at most once per wraith per 4 s, only within 10 m), `Wraith hunting` on entering hunt, `Stone landed`, `Door grinding`, `Locked door`, `Key`. At most 3 captions show at once, each for 2.5 s, in a bottom-center strip in bone-white on 60 % black.
+Captions (R12.4), when on: `captionFor(kind, bearing, walls)` gives text such as `Wraith moaning, ahead left, through a wall`. Directions use SonarSight's bands so both apps speak alike, with `a = |b|` and the side from the sign of `b` (positive is right): `ahead` when `a <= PI/12`; `ahead left/right` when `a < 3PI/8`; `left/right` when `a <= 5PI/8`; `behind left/right` when `a < 11PI/12`; `behind` otherwise. Captioned sources: wraith (moan and whispers, at most once per wraith per 4 s, only within 10 m), `Wraith hunting` on entering hunt, `Stone landed`, `Door grinding`, `Locked door`, `Key`. At most 3 captions show at once, each for 2.5 s, in a bottom-center strip in bone-white on 60 % black.
 
 ## Rendering layers
 
 From back to front:
 
 1. Page background `--void`.
-2. **Sonar canvas:** `createSonarRenderer(canvas, { pixelsPerMeter: 28 * dpr, pulseSpeed: 1 / GAME_TUNING.delayPerMeter, holdSeconds: 0.3, fadeSeconds: 1.2, color: '#00e5ff' })`. Rings, wall hits, outlines, and the red arcs.
+2. **Sonar canvas:** `createSonarRenderer(canvas, { pixelsPerMeter: 28 * dpr, pulseSpeed: 1 / GAME_TUNING.delayPerMeter, holdSeconds: 0.3, fadeSeconds: 1.2, color: '#00e5ff', reducedMotion })`, followed at once by `sonar.start()` (the renderer draws only between `start()` and `stop()`). `reducedMotion` is read once at startup from `matchMedia('(prefers-reduced-motion: reduce)')` and passed explicitly, so the overlay's halved fade always matches the renderer. Rings, wall hits, outlines, and the red arcs. Leaving a level and `pagehide` call `sonar.dispose()`.
 3. **Overlay canvas**, cleared and redrawn each frame (R15.3): revealed key (a bone-white key glyph, 10 px) and exit (an arch glyph, 12 px) markers, the door outline in `--door`, the key glint, touched-wall outlines, the player as a 10 px bone-white triangle at the center at 0.6 opacity, and the hearing overlay when on. Positions come from `worldToScreen(listener, point, width, height, 28 * dpr)`; glow is a CSS `filter: drop-shadow` on this canvas.
 4. Fog vignette (CSS, decorative, `pointer-events: none`).
 5. **DOM HUD** (`aria-hidden="true"`, R15.4): bottom-center noise bar (4 px high, 40 % of the width, bone fill that turns `--blood` above 0.6), "Stones N" at the bottom left, "Key: none" or "Key: taken" at the bottom right, and a clap ring icon that fills during the cooldown with the text "Clap ready" when ready. The H state shows as "Hearing overlay (H)" at the top right while on.
@@ -819,12 +829,12 @@ export const DUCK_3DB = 0.708;
 `composeGain(...factors)` clamps each factor to `[0, 1]` (`NaN` becomes 0) and multiplies, exactly as in SonarSight. Every cue gain sent to the engine is (R14.1):
 
 ```text
-gain = composeGain(spatialGain, LEVEL[sound], BUS[bus], intensity(bus, sound), snapshotFactor(bus, now), layerFactor, levelFactor)
+gain = composeGain(spatialGain, LEVEL[sound], BUS[bus], intensity(bus, sound), snapshotFactor(bus, now, active), layerFactor, levelFactor)
 ```
 
 `spatialGain` is `spatialize(...).gain` for world sounds or 1 for head-locked sounds; `intensity` is 0.5 for the `stinger` bus and the hunt sounds when reduced intensity is on, else 1; `layerFactor` is a per-use factor in `[0, 1]` (the moan's mode factor); `levelFactor` comes from the variant picker.
 
-A snapshot is `{ factors: Partial<Record<BusId, number>>, lowpassHz?: Partial<Record<BusId, number>>, inSeconds: 0.08, outSeconds: 0.3 }` (R13.6). `snapshotFactor(bus, now)` is the product over active snapshots of each one's ramped factor (a linear ramp from 1 to the factor over `inSeconds`, hold, a linear ramp back over `outSeconds`), so it stays in `[0, 1]`. A low-pass cap lowers the cue's `lowpassHz` to `min(cue.lowpassHz, cap)` for loops via `updateLoop` and for one-shots started while it holds.
+A snapshot is `{ factors: Partial<Record<BusId, number>>, lowpassHz?: Partial<Record<BusId, number>>, inSeconds: 0.08, outSeconds: 0.3 }` (R13.6). `snapshotFactor(bus, now, active)` is the product over the active snapshots `active` (each `{ id, startSeconds, releaseSeconds }`) of each one's ramped factor (a linear ramp from 1 to the factor over `inSeconds`, hold, a linear ramp back over `outSeconds`), so it stays in `[0, 1]`. A low-pass cap lowers the cue's `lowpassHz` to `min(cue.lowpassHz, cap)` for loops via `updateLoop` and for one-shots started while it holds.
 
 | Snapshot | Trigger and hold | Factors | Low-pass |
 | --- | --- | --- | --- |
@@ -837,8 +847,8 @@ The clap snapshot leaves the threat bus alone, so a clap never masks a wraith. T
 
 ### Cues
 
-- `headLockedCue(listener, gain, pitch)`: position 1 m ahead of the listener, `{ distance: 1, bearing: 0, pan: 0, gain, lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitch }` (as SonarSight's `headLockedSound`). For the clap, footsteps, throw, hunt tone, stingers, UI, and the ambience bed.
-- `worldCue(listener, point, scene, sound, picker)`: `s = spatialize(listener, point, wallsBetween(scene, listener.position, point), GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: pitchFactor }`. For world one-shots and wraith loops. The distance pitch of `spatialize` is not used here: it would pull pitched sounds (whispers on D3/F3/A3, moans) off the D minor key (R13.8), and `updateLoop` never changes a loop's playback rate, so a loop would keep the pitch of its start distance. Only echoes use the distance pitch: they keep `s.delaySeconds` and `s.pitchRatio * pitchFactor`, and use 0 walls.
+- `headLockedCue(gain, pitch)`, played at `aheadOf(listener)`, 1 m ahead of the listener: `{ distance: 1, bearing: 0, pan: 0, gain, lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitch }` (as SonarSight's `headLockedSound`). For the clap, footsteps, throw, hunt tone, stingers, UI, and the ambience bed.
+- `worldCue(listener, point, walls, soundId, mix, layerFactor, pitchFactor, levelFactor)`, with `walls = wallsBetween(scene, listener.position, point)` counted by the caller: `s = spatialize(listener, point, walls, GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: pitchFactor }`. For world one-shots and wraith loops. The distance pitch of `spatialize` is not used here: it would pull pitched sounds (whispers on D3/F3/A3, moans) off the D minor key (R13.8), and `updateLoop` never changes a loop's playback rate, so a loop would keep the pitch of its start distance. Only echoes use the distance pitch: they keep `s.delaySeconds` and `s.pitchRatio * pitchFactor`, and use 0 walls.
 - `VariantPicker.next(pool)` returns `{ variant, pitchFactor, levelFactor }` with the SonarSight contract: shuffle order without an immediate repeat, `pitchFactor` uniform within the pool's percent, `levelFactor = 10 ** (-u * 1.5 / 20)` (R13.2). Its RNG is `createRng(0xec40)`; the murmur scheduler uses `createRng(0xec41)`; synthesis uses `hashSeed(soundId) + variantIndex`. None of them is the simulation RNG (R13.10).
 
 ### Sound table
@@ -881,6 +891,7 @@ Notes:
 - **Layers (R13.4):** the clap is three layers from independent pools, so its combinations vary widely; a sneaking footstep near a wall plays its `step` and `wallScrape` in the same frame.
 - **Material (R13.3):** steps and impacts take the floor (and, for steps, the gait) as parameters and use one pool per combination.
 - **Enter, loop, exit (R13.5):** the door grind (enter at 0 s, loop from 0.15 s faded in, exit at 1.2 s with the loop faded out) and the hunt tone (enter on the first hunt, loop while any wraith hunts, exit when none does).
+- **Loop fades (R13.13):** `updateLoop` ramps with a fixed 0.05 s time constant, so a target is about 95 % reached after 0.15 s. That is the right ramp for starting a loop from gain 0 and for the 0.3 s release before `stopLoop`. A fade longer than about 0.15 s (the ambience's 2 s fade-in, the door grind loop's 0.3 s fade-in from 0.15 s) is an app-side ramp: `planLoops` takes `now` and each loop's start time, computes the target gain as `targetGain * clamp01((now - startSeconds) / fadeSeconds)`, and `audio.ts` sends that target with `updateLoop` every frame.
 - **Seamless loops:** loop frequencies hold whole cycles per loop (73.5 Hz x 6 s = 441 cycles; the vibrato 0.5 Hz x 6 s = 3); noise loops get a 50 ms crossfade from their end into their start; the Shepard loop is periodic by construction.
 - **Loop budget (R13.12):** ambience 1, wraith moans up to 3, hunt 1, door grind 1, so at most 6 loops plus loops in their 0.3 s fade, within the cap of 8 loops; the engine is created with `maxVoices: 24` (a CPU cap, not a loudness control), leaving at least 16 one-shot voices for clap layers, echoes, steps, and whispers. Echoes are at most 6 per clap.
 - **Hearing safety (R14.2):** buffer peaks 0.5, levels at most 0.6, buses at most 1, the master gain at most 1, then the core limiter. The death sting has a 30 ms attack. The first sound after Begin is the quiet `levelToll`.
@@ -903,7 +914,7 @@ Notes:
 
 ### Synthesis adapter
 
-As in SonarSight: `synth/recipes.ts` holds each recipe as data; `synth/render.ts` renders every `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` from oscillator, seeded noise buffer-source, biquad filter, and gain nodes with scheduled envelopes, then scales to a peak of 0.5. The Shepard loop and the moans are rendered as sums of oscillators with scheduled frequency and gain curves. About 140 buffers are rendered (about 70 s of audio in total, under 15 MB of memory); nothing is fetched. Rendering starts on page load while the title is shown (R2.3) and reports progress for R2.4.
+As in SonarSight: `synth/recipes.ts` holds each recipe as data; `synth/render.ts` renders every `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` from oscillator, seeded noise buffer-source, biquad filter, and gain nodes with scheduled envelopes, then scales to a peak of 0.5. The moans are sums of oscillators with scheduled frequency and gain curves; the Shepard loop is summed in JS by phase accumulation, each voice starting at the phase the voice below reaches at the loop end, so its wrap is exact. Variants differ by seed in every layer: noise, filter centers, and timing, and for tonal layers partial levels, decay, onset, formant targets, and vibrato depth (never pitch). Loop layers have no attack or release (the engine fades loops); the seam crossfade is equal-power when the loop has noise and equal-gain for periodic tones. Loop ids name one sound each (`ambience:<floor>`, `moan:<wraith id>`, `hunt`, `doorGrind`). About 140 buffers are rendered (about 70 s of audio in total, under 15 MB of memory); nothing is fetched. Rendering starts on page load while the title is shown (R2.3) and reports progress for R2.4.
 
 ## Settings and progress
 
@@ -911,16 +922,16 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 
 | Key | Value | Default | Invalid value |
 | --- | --- | --- | --- |
-| `echo-crypt.volume` | Number in `[0, 1]`, rounded to 0.05 | `0.8` | Default |
+| `echo-crypt.volume` | A trimmed, non-empty decimal string (`/^\d+(\.\d+)?$/`) whose number is in `[0, 1]`, rounded to 0.05 | `0.8` | Default (so `""` and `"  "` give 0.8, not 0) |
 | `echo-crypt.reducedIntensity` | `"true"` or `"false"` | `false` | Default |
 | `echo-crypt.captions` | `"true"` or `"false"` | `false` | Default |
 | `echo-crypt.progress` | JSON `{ "cleared": ["antechamber", ...] }` | `{ "cleared": [] }` | `[]`; unknown ids are dropped |
 
 - Each field falls back on its own, so one bad value does not reset the others.
 - When storage throws (blocked, private mode, quota), settings live for the session and the settings screen and pause menu say "Settings will not be saved in this browser."
-- Volume (R14.3): `<input type="range" min="0" max="100" step="5">` labeled "Volume" with `aria-valuetext="<n> percent"`, on the title's settings screen and in the pause menu. On `input` it stores the value and calls `engine.setMasterGain(value / 100)` when the engine exists. `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound (R2.2).
+- Volume (R14.3): `<input type="range" min="0" max="100" step="5">` labeled "Volume" with `aria-valuetext="<n> percent"`, on the title's settings screen and in the pause menu. On `input` it stores `String(value / 100)` (the gain, not the 0 to 100 slider value, so `parseVolume` reads it back) and calls `engine.setMasterGain(value / 100)` when the engine exists. `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound (R2.2).
 - Reduced intensity (R14.4) and sound captions are checkboxes in the same places.
-- Progress (R16.1): `isUnlocked(index, cleared)` is true for index 0 and for a level whose predecessor is cleared. `markCleared` adds the id once.
+- Progress (R16.1): `isUnlocked(index, orderedIds, cleared)` is true for index 0 and for a level whose predecessor is cleared. `markCleared` adds the id once.
 - No login, no server, no analytics (R14.6).
 
 ## Menus
@@ -936,13 +947,13 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 ## Startup, frame loop, and teardown
 
 1. **Load:** render the title (no wait on audio, R2.6); validate the shipped levels; start rendering the sound bank with `OfflineAudioContext` (R2.3). No `AudioContext` exists yet.
-2. **Begin** (or a level button) as a user gesture: call `createAudioEngine({ masterGain, maxVoices: 24 })` inside the handler (R2.2). If it throws, say "Audio could not start. You can play without sound." and continue silently (R2.8). If the bank is not ready, show "Preparing sounds" with a progress bar and continue when it completes (R2.4); a failed render is treated like a failed engine.
+2. **Begin**, or a level-select button when no engine exists yet: both are the gesture that starts play after the title's headphones notice, and only these handlers call `createAudioEngine({ masterGain, maxVoices: 24 })` (R2.2). Later level starts reuse the engine. If it throws, say "Audio could not start. You can play without sound." and continue silently (R2.8). If the bank is not ready, show "Preparing sounds" with a progress bar and continue when it completes (R2.4); a failed render is treated like a failed engine.
 3. If `engine.context.state` is still `suspended`, show "Press any key to turn on sound" and call `engine.resume()` from that key press (R2.5).
-4. **Level start:** create the initial state for `attempt`; dispose any old renderer and create a new one; start the ambience loop (faded in over 2 s), the moans of active wraiths, and the murmur schedulers; show the level card with `levelToll`; set the `beforeunload` handler; start the frame loop when the card ends.
+4. **Level start:** create the initial state for `attempt`; dispose any old renderer, create a new one with the startup `reducedMotion` flag, and call `sonar.start()`; start the ambience loop (faded in over 2 s by the app-side ramp, see "Loop fades"), the moans of active wraiths, and the murmur schedulers; show the level card with `levelToll`; set the `beforeunload` handler; start the frame loop when the card ends.
 5. **Frame** (`requestAnimationFrame`, `now = performance.now() / 1000`): `advanceClock`; for each step, `takeFrame` and `step`, then dispatch the step's events to `audio-plan`, `reveal`, the HUD, captions, and the live region in order; interpolate the listener; `setListener` and `setView`; update loops (`planLoops`), murmurs, and threat cues; draw the overlay; update the HUD.
 6. **Pause** (Escape, `visibilitychange` to hidden, window `blur`, or `pointerlockchange` losing the lock during play, R4.8): stop stepping, apply the `pause` snapshot, release held input, open the pause dialog, announce "Paused". Resume removes the snapshot; the next frame's interval is clamped, so no catch-up happens.
 7. **Level end:** stop stepping; play the ending; fade every wraith loop and the hunt loop; remove `beforeunload`; after the ending sound starts, show the win or lose screen.
-8. **Leave a level** (quit, next, retry, level select): fade and stop every loop, cancel murmurs, dispose the renderer, cancel the frame loop.
+8. **Leave a level** (quit, next, retry, level select): fade and stop every loop, cancel murmurs, `sonar.dispose()`, cancel the frame loop.
 9. **`pagehide`:** cancel the frame loop, `sonar.dispose()`, `engine.dispose()`.
 
 ## Error handling
@@ -985,7 +996,7 @@ _Requirements: R4.2, R4.3, R4.4, R11.8_
 
 ### Property 3: hearing is monotonic in distance and walls
 
-For every wraith listener (position in `[0, 100]^2`, normalized heading), every direction, distances `0 <= d1 <= d2 <= 500` m along that direction, wall counts `0 <= w1 <= w2 <= 20`, loudness `0 <= l2 <= l1 <= 1`, and threshold `t` in `(0, 1]`: `p1 = perceivedLevel(listener, sound(d1, l1), w1, GAME_TUNING)` and `p2` likewise satisfy `p1 >= p2 * (1 - 1e-12)`, both lie in `[0, GAME_TUNING.maxGain]`, and `p2 > t` implies `p1 > t * (1 - 1e-12)`. For every small scene, wraith, and sound inside the bounds: each `hearSounds` record equals `spatialize(wraith, s.position, wallsBetween(scene, wraith.position, s.position), GAME_TUNING).gain * s.loudness` exactly, with `heard === perceived > threshold`; and adding one more generated wall to the scene never increases `perceived` and never turns an unheard sound into a heard one.
+For every wraith listener (position in `[0, 100]^2`, normalized heading), every direction, distances `0 <= d1 <= d2 <= 500` m along that direction, wall counts `0 <= w1 <= w2 <= 20`, loudness `0 <= l2 <= l1 <= 1`, and threshold `t` in `(0, 1]`: `p1 = perceivedLevel(listener, sound(d1, l1), w1, GAME_TUNING)` and `p2` likewise satisfy `p1 >= p2 * (1 - 1e-12)`, both lie in `[0, GAME_TUNING.maxGain]`, and `p2 > t` implies `p1 > t * (1 - 1e-12)`. For every small scene, hearer (a generated `Hearer` standing in for a wraith), and sound inside the bounds: each `hearSounds` record equals `spatialize(hearer, s.position, wallsBetween(scene, hearer.position, s.position), GAME_TUNING).gain * s.loudness` exactly, with `heard === perceived > threshold`; and adding one more generated wall to the scene never increases `perceived` and never turns an unheard sound into a heard one.
 
 _Requirements: R8.1, R8.3, R8.4, R8.5_
 
@@ -1037,8 +1048,8 @@ _Requirements: R9.1, R9.2_
 | `sim` clap | Clap probes 360 rays at 30 m; a second clap within 119 steps is denied with the remaining time, and at 120 steps is accepted; the clap adds 0.35 |
 | `sim` noise | Rates per floor and gait after 60 steps (walk on stone 0.05, run on water 0.30, sneak on water 0.02); decay to 0 |
 | `sim` stones | Landing pulled back 0.05 m from a wall 5 m ahead; no wall gives 8 m; flight 5 m lands after 25 steps; an impact adds no noise; no stones gives `throwDenied` with `first` once |
-| `sim` key, door, end | Key at 0.6 m; locked feedback at most every 180 steps; door opening 72 steps, then the active scene is a new object without the door wall, the level scene is unchanged, and the nav grid is rebuilt; won when key, open door, and exit radius; a step that is both won and lost is won; caught at 0.59 m with no wall, not caught at 0.59 m through a wall |
-| `hearing` | The distance table rows (clap heard at 13.9 m and not at 14.1 m open; 5.5 and 5.7 m through one wall); a threshold of 0.01 doubles them; a presence with noise 0 is never heard; `lastHearing` lists every active wraith and sound |
+| `sim` key, door, end | Key at 0.6 m; locked feedback at most every 180 steps; door opening 72 steps, then the active scene is a new object without the door wall, the level scene is unchanged, and the nav grid is rebuilt; won when key, open door, and exit radius; a step that is both won and lost is won; `lastHearing` lists every active wraith and sound of the step; caught at 0.59 m with no wall, not caught at 0.59 m through a wall (a hand-built state with a thin test wall between the two centers: valid movers on opposite sides of a wall are never closer than 0.65 m, so no simulated run reaches it) |
+| `hearing` | The distance table rows (clap heard at 13.9 m and not at 14.1 m open; 5.5 and 5.7 m through one wall); a threshold of 0.01 doubles them; a presence with noise 0 is never heard |
 | `wraith` | Dormant does nothing until the key; patrol pause in `[90, 150)` steps from the RNG; patrol to investigate on a stone; investigate to hunt after 45 consecutive steps of presence and not after 44 with one gap; linger 180 steps then patrol from the nearest point; hunt to investigate on a louder stone, and after 60 unheard steps toward the last heard position; the stuck valve replans after 120 steps |
 | `nav` | Grid size for 10.2 m x 4 m is 21 x 8 with the last column unwalkable; a diagonal past a wall corner is not connected; a thin wall between two walkable cells cuts the edge; an unreachable target gives the nearest reachable cell |
 | `reveal` | 6 echoes from the 6 nearest walls with delay `d * 0.03`; a key behind a wall reveals at factor 0.35; a taken key is not revealed; the door outline needs a ray hitting the door; the plan is equal with and without wraiths in the state |
@@ -1048,8 +1059,8 @@ _Requirements: R9.1, R9.2_
 | `mixer` | `composeGain(0.5, NaN)` is 0; snapshot ramp start, mid, hold, recovery; two snapshots multiply; low-pass cap takes the minimum |
 | `variants` | Over 1000 picks per pool no repeats and every variant appears; same seed same sequence |
 | `murmur` | Patrol plays A, A, B, A then a gap of 2 to 4 s; a mood change plays one C of the old mood; `null` ends with C then silence |
-| `audio-plan` | A moan or whisper cue has the same `pitchRatio` at 1 m and at 15 m (only echoes take the distance pitch); a sneaking step near a wall gives two requests in one frame (step and scrape); a step on water while running uses `step.water.run`; door opening gives enter, loop start at gain 0, and exit 1.2 s later; at most 8 loops in the worst case of 3 hunting wraiths and an opening door; the first hunt starts `huntEnter`, the last ends with `huntExit` |
-| `settings`, `progress` | `parseVolume` of `null`, `""`, `"abc"`, `"-0.1"`, `"1.2"`, `"0.73"` (0.75); flags; progress with unknown ids and invalid JSON; level 2 locked until level 1 cleared |
+| `audio-plan` | A moan or whisper cue has the same `pitchRatio` at 1 m and at 15 m (only echoes take the distance pitch); a sneaking step near a wall gives two requests in one frame (step and scrape); a step on water while running uses `step.water.run`; door opening gives enter, loop start at gain 0, and exit 1.2 s later; the ambience loop's target gain is 0 at its start, half its full gain 1 s later, and full from 2 s (the app-side long fade); at most 8 loops in the worst case of 3 hunting wraiths and an opening door; the first hunt starts `huntEnter`, the last ends with `huntExit` |
+| `settings`, `progress` | `parseVolume` of `null`, `""`, `"  "`, `"abc"`, `"-0.1"`, `"1.2"` (each 0.8), and `"0.73"` (0.75); flags; progress with unknown ids and invalid JSON; level 2 locked until level 1 cleared |
 | `synth/recipes` | Every attack at least 0.002 s; `deathSting` attack at least 0.03 s; every level at most 0.8; variant counts match the table (rare sounds at least 2, frequent 3 or 4); pitched frequencies are in `D_MINOR_HZ` except the named exceptions; loops hold whole cycles |
 | `controls` | `controlsModel()` lists every binding and the mouse row |
 
@@ -1063,7 +1074,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] Facing north, an emitter to the east is heard on the right; after turning 180 degrees it is on the left.
 - [ ] An emitter behind one wall sounds quieter and duller than with a clear path.
 - [ ] Twenty one-shots fired at once play without glitches, and a level meter on the destination shows peaks below -1 dBFS and a steady level near -7 dBFS or lower.
-- [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing.
+- [ ] Sixteen loops plus one one-shot: the one-shot is refused, loops keep playing. Run this item on the core demo page (`pnpm --filter @jltnoorg/echocore demo`, 16 voices); the game's engine has `maxVoices: 24`, so the game never reaches this case.
 - [ ] A cue or position outside the 32-bit float range (for example `lowpassHz: 1e39`) throws `RangeError`, and the sounds already playing keep playing.
 - [ ] Dragging the master volume slider (`setMasterGain`) while sounds play changes the level smoothly, with no clicks, and `0` silences the output.
 - [ ] `dispose` silences everything; the browser's media indicator turns off when the engine created the context.
@@ -1102,6 +1113,8 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] Losses feel explained: in a replay with H on, the wraith's hearing line shows why it came.
 - [ ] Moving and turning feel responsive at 60 Hz and 144 Hz displays alike (interpolation, no jitter).
 - [ ] A stone lure works in the Bell Crypt when the meter is empty and fails when the player is noisy.
+- [ ] Bell Crypt water noise: after a lure, a tester who sneaks with stop-and-go reaches the key unheard, and one who sneaks without stopping is heard; record whether the stop-and-go expectation was discovered without help.
+- [ ] Bell Crypt lure timing: a lure thrown while the warden is at the north end of its sweep is not heard, and testers learn to time the throw; tune the sweep or the stone loudness if it frustrates.
 
 ### Keyboard and pointer
 

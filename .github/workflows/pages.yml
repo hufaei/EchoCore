@@ -1,0 +1,55 @@
+name: Pages
+
+# Builds the landing page and EchoCrypt into one static site and deploys it to GitHub Pages
+# (ADR-0004). The owner sets Pages source to "GitHub Actions" in the repository settings once.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push supersedes a queued one but never cancels a running one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The app's types and bundle come from the core's dist, so the core builds first.
+      - run: pnpm --filter @jltnoorg/echocore build
+      - run: pnpm --filter echo-crypt --fail-if-no-match build
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/echo-crypt
+          cp site/index.html _site/index.html
+          cp -r apps/echo-crypt/dist/. _site/echo-crypt/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

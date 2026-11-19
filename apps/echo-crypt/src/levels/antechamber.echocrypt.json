@@ -1,0 +1,227 @@
+{
+  "format": "echocrypt-level",
+  "version": 1,
+  "id": "antechamber",
+  "name": "The Antechamber",
+  "floor": "stone",
+  "seed": 1001,
+  "scene": {
+    "format": "echocore-scene",
+    "version": 1,
+    "bounds": {
+      "width": 18,
+      "height": 12
+    },
+    "walls": [
+      {
+        "id": "w-north",
+        "a": {
+          "x": 0,
+          "y": 0
+        },
+        "b": {
+          "x": 18,
+          "y": 0
+        }
+      },
+      {
+        "id": "w-east",
+        "a": {
+          "x": 18,
+          "y": 0
+        },
+        "b": {
+          "x": 18,
+          "y": 12
+        }
+      },
+      {
+        "id": "w-south",
+        "a": {
+          "x": 18,
+          "y": 12
+        },
+        "b": {
+          "x": 0,
+          "y": 12
+        }
+      },
+      {
+        "id": "w-west",
+        "a": {
+          "x": 0,
+          "y": 12
+        },
+        "b": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "w-hall-w-n",
+        "a": {
+          "x": 7,
+          "y": 0
+        },
+        "b": {
+          "x": 7,
+          "y": 5
+        }
+      },
+      {
+        "id": "w-hall-w-s",
+        "a": {
+          "x": 7,
+          "y": 7
+        },
+        "b": {
+          "x": 7,
+          "y": 12
+        }
+      },
+      {
+        "id": "w-alcove",
+        "a": {
+          "x": 7,
+          "y": 4
+        },
+        "b": {
+          "x": 11,
+          "y": 4
+        }
+      },
+      {
+        "id": "w-vault-n",
+        "a": {
+          "x": 13,
+          "y": 0
+        },
+        "b": {
+          "x": 13,
+          "y": 5
+        }
+      },
+      {
+        "id": "door",
+        "a": {
+          "x": 13,
+          "y": 5
+        },
+        "b": {
+          "x": 13,
+          "y": 7
+        }
+      },
+      {
+        "id": "w-vault-s",
+        "a": {
+          "x": 13,
+          "y": 7
+        },
+        "b": {
+          "x": 13,
+          "y": 12
+        }
+      },
+      {
+        "id": "w-sarc-n",
+        "a": {
+          "x": 2.5,
+          "y": 9
+        },
+        "b": {
+          "x": 4.5,
+          "y": 9
+        }
+      },
+      {
+        "id": "w-sarc-e",
+        "a": {
+          "x": 4.5,
+          "y": 9
+        },
+        "b": {
+          "x": 4.5,
+          "y": 10.5
+        }
+      },
+      {
+        "id": "w-sarc-s",
+        "a": {
+          "x": 4.5,
+          "y": 10.5
+        },
+        "b": {
+          "x": 2.5,
+          "y": 10.5
+        }
+      },
+      {
+        "id": "w-sarc-w",
+        "a": {
+          "x": 2.5,
+          "y": 10.5
+        },
+        "b": {
+          "x": 2.5,
+          "y": 9
+        }
+      }
+    ],
+    "emitters": [],
+    "meta": {
+      "name": "The Antechamber",
+      "source": "hand-drawn, fictional"
+    }
+  },
+  "player": {
+    "position": {
+      "x": 3.5,
+      "y": 6
+    },
+    "heading": 0
+  },
+  "key": {
+    "position": {
+      "x": 9,
+      "y": 2
+    }
+  },
+  "door": {
+    "wallId": "door"
+  },
+  "exit": {
+    "position": {
+      "x": 15.5,
+      "y": 6
+    },
+    "radius": 1
+  },
+  "stones": 2,
+  "wraiths": [
+    {
+      "id": "warden",
+      "activate": "key",
+      "patrol": [
+        {
+          "x": 8.5,
+          "y": 10
+        },
+        {
+          "x": 11.5,
+          "y": 10
+        },
+        {
+          "x": 11.5,
+          "y": 6.5
+        },
+        {
+          "x": 8.5,
+          "y": 6.5
+        }
+      ],
+      "hearingThreshold": 0.02,
+      "speedScale": 0.7
+    }
+  ]
+}
