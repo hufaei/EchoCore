@@ -134,7 +134,9 @@ Level files are imported with Vite's `?raw` suffix (`import antechamberText from
 - Gains are linear in `[0, 1]`. Levels in dB appear only in comments and in this design.
 - Names carry units (`...Seconds`, `...Meters`, `...Radians`, `...Steps`).
 
-## Core API used
+## Components and Interfaces
+
+### Core API used
 
 Only these exports of `@jltnoorg/echocore` are used.
 
@@ -160,7 +162,7 @@ Core behaviors that shape this design, none of which needs a core change:
 - The renderer has no "clear pulses" method. On every level start the app disposes the renderer and creates a new one on the same canvas.
 - `pulse` starts a ring at the moment it is called. The app calls it in the frame that handles the clap event and records `t0 = performance.now() / 1000` for its own markers and echo scheduling, so markers, outlines, and echoes share one origin time.
 
-## Data model
+## Data Models
 
 ### Level file (`echocrypt-level`, version 1)
 

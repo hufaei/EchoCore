@@ -173,7 +173,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R11), prop
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each group's test task before its implementation tasks.
-- The graph lists only incomplete leaf tasks. Groups 1 to 8 are done, so it is empty; checkpoint tasks are never listed because they gate a group rather than produce code.
+- The graph lists the leaf tasks of the latest group (group 8). Groups 1 to 8 are all done; the Kiro spec format requires a non-empty graph, so the last group's waves stay as a record. Checkpoint tasks are never listed because they gate a group rather than produce code.
 - Group 6 builds on the finished probing and spatial APIs and does not depend on group 5. Task 6.4 edits `src/index.ts`, which task 5.4 already changed, so it must keep the existing audio exports.
 - Task 6.5 runs last so the README describes the final exports.
 - Group 7 hardens the core after the whole-SDK review. Its tasks run one at a time, because they share one working tree and each test-first step leaves failing tests until its implementation lands.
@@ -185,6 +185,10 @@ References: requirements in [requirements.md](requirements.md) (R1 to R11), prop
 
 ```json
 {
-  "waves": []
+  "waves": [
+    { "id": 0, "tasks": ["8.1", "8.3"] },
+    { "id": 1, "tasks": ["8.2"] },
+    { "id": 2, "tasks": ["8.4"] }
+  ]
 }
 ```

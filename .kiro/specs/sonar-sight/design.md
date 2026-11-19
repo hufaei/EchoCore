@@ -116,7 +116,9 @@ Sample files are imported with Vite's `?raw` suffix (`import clinicText from './
 - App time is in seconds from `performance.now() / 1000`, the renderer's clock. Names carry units (`...Seconds`, `...Meters`, `...Radians`).
 - Gains are linear in `[0, 1]`. Levels in dB appear only in comments and in this design.
 
-## Core API used
+## Components and Interfaces
+
+### Core API used
 
 Only these exports of `@jltnoorg/echocore` are used.
 
@@ -142,7 +144,7 @@ Behaviors of the core that shape this design, none of which needs a core change:
 - The renderer has no "clear pulses" method; on a building change the app disposes the renderer and creates a new one on the same canvas.
 - `playOneShot` steals the oldest one-shot when the pool is full. Sweep echoes are therefore handed to the engine just before they are due, never all at once (see "Sweep").
 
-## Data model
+## Data Models
 
 ```ts
 type Kind = 'exit' | 'escalator' | 'hazard';
