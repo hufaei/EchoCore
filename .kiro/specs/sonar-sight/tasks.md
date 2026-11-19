@@ -192,13 +192,13 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - The design's checklists in the latest Chrome, Edge, and Firefox on Windows: keyboard-only, screen reader (NVDA with Firefox and Chrome, Narrator with Edge), blackout, contrast, audio, visual with sound off, and import errors. Record each result in the report. The deployment item runs after the merge to `main`.
     - Confirm no console errors in each browser.
     - _Requirements: R1.7, R12.1, R12.6, R13.2, R14.8, R16.4_
-  - [ ] 7.2 Write `apps/sonar-sight/README.md`
+  - [x] 7.2 Write `apps/sonar-sight/README.md` (blind-test results follow 6.4)
     - What SonarSight is and that it is not a navigation aid; headphones; the keys (from `KEY_BINDINGS`); how to run it (`pnpm install`, `pnpm --filter @jltnoorg/echocore build` once, then `pnpm --filter sonar-sight dev`); the sample buildings are fictional.
     - "SonarSight scene tags v1": the tag table and rules from the design, so scene authors and `echocore-map-scout` have one place to read them.
     - The blind-test results from 6.4, stating plainly who tested and how many passed.
     - _Requirements: R5.1 to R5.6, R16.3_
   - [ ] 7.3 Docs in sync
-    - Use the `jl-doc-steward` skill. Root `README.md`: status line and the live SonarSight link. `.kiro/steering/structure.md` already lists `site/` and `.github/workflows/pages.yml` (task 1.2); check it still matches. Docs describe what the code does today.
+    - Use the `jl-doc-steward` skill. Root `README.md`: status line and the live SonarSight link (already added with 7.2; check they still match). `.kiro/steering/structure.md` already lists `site/` and `.github/workflows/pages.yml` (task 1.2); check it still matches. Docs describe what the code does today.
     - _Requirements: R1.5, R1.6_
   - [ ] 7.4 Tag vocabulary note for `echocore-map-scout`
     - Document the "SonarSight scene tags v1" vocabulary (`exit`, `escalator`, `hazard`, `label:<text>` up to 26 characters, exact lowercase, priority `hazard`, `exit`, `escalator`) in the app README, as the contract for `echocore-map-scout`. In `packages/core/README.md` add only one sentence near the scene format: the core treats tags as opaque strings, and apps define their own vocabularies, for example SonarSight (an absolute GitHub link to the app README section, because the core README ships to npm). The `.echocore.json` format itself is unchanged.

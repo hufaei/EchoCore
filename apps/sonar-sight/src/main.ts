@@ -105,7 +105,7 @@ let overlay: Overlay | null = null;
 let sonar: SonarRenderer | null = null;
 let pixelsPerMeter = PIXELS_PER_METER_CSS;
 let sweep: SweepRun | null = null;
-/** The interval of the current or last ping or sweep: the busy rule and the beacon duck (group 4). */
+/** The interval of the current or last ping or sweep: the busy rule and the beacon duck. */
 let snapshot: Snapshot = null;
 let bump: BumpFlash | null = null;
 let lastStepSeconds = -Infinity;
