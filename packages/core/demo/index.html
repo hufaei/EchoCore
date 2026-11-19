@@ -7,7 +7,7 @@
     <style>
       body { font: 16px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
       button { font: inherit; margin: 0.25rem 0.5rem 0.25rem 0; padding: 0.4rem 0.8rem; }
-      button:focus-visible { outline: 3px solid #4cf; outline-offset: 2px; }
+      button:focus-visible, input:focus-visible { outline: 3px solid #4cf; outline-offset: 2px; }
       .notice { border: 2px solid #fc4; padding: 0.5rem 1rem; }
       #status { border-left: 4px solid #4cf; padding-left: 0.75rem; min-height: 1.5em; }
       li { margin-bottom: 0.75rem; }
@@ -24,6 +24,11 @@
       <h2 id="audio-heading">Audio</h2>
       <p>Listener at the center. <span id="heading-readout">Facing: north</span>. Context: <span id="context-readout">not created</span>.</p>
       <p id="status" role="status" aria-live="polite">Nothing has played yet.</p>
+      <p>
+        <label for="volume">Master volume</label>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" />
+        <output id="volume-readout" for="volume">0.80</output>
+      </p>
       <ol>
         <li>
           Before any press: no sound and no autoplay warning in the browser console.
@@ -49,6 +54,10 @@
           <button id="loops" type="button">Start 16 loops</button>
           <button id="loop-shot" type="button">Try one one-shot</button>
           <button id="stop-loops" type="button">Stop 16 loops</button>
+        </li>
+        <li>
+          Master volume: start the 16 loops, then drag the slider (or focus it and use the arrow keys).
+          The level changes smoothly with no clicks, and 0 silences the output.
         </li>
         <li>
           Dispose silences everything; the engine created the context, so the browser's media indicator turns off.<br />

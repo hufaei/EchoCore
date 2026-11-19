@@ -116,11 +116,27 @@ async function teardown() {
 - Call `engine.setListener(listener)` and `sonar.setView(listener)` with the same listener each frame, so the sound and the picture agree. A `DirectionCue.bearing` is the same relative bearing as `SpatialCue.bearing`, so `cue.bearing` can be passed straight to the renderer.
 - When every voice is busy, a new one-shot replaces the oldest one-shot. Loops are never replaced; `playOneShot` and `startLoop` return `false` when every voice holds a loop.
 - Methods that take a position or cue check them before changing audio state and throw `RangeError` for a non-finite position or heading, or an invalid cue, for example a `gain` outside `[0, 1]`. Web Audio parameters are 32-bit floats, so positions, the heading, and the cue fields must also be finite as a float32: `1e39` is rejected.
+- `engine.setMasterGain(gain)` is the volume control: a linear gain in `[0, 1]`, ramped over about 0.05 s so a slider can call it on every input event without clicks. It only scales the input to the limiter, so it can lower the level but never raise it past the limiter bound. It throws `RangeError` outside `[0, 1]`.
 - Use one engine per `AudioContext`. The limiter bounds the level of one engine; two engines on one context add up after their own limiters.
 - Calls after `dispose` are no-ops: `playOneShot` and `startLoop` return `false`, and a second `dispose` resolves without doing anything.
 - Pass `context` in the options to reuse an existing `AudioContext`. The engine then leaves it open on `dispose`.
 - If the browser keeps the context suspended, call `resume()` from a later gesture and check `context.state`.
 - Recommend headphones and a moderate volume before audio starts. Default gains stay below full scale (`DEFAULT_TUNING.maxGain` is `0.8`), and the limiter holds down peaks in the mix, but the final level still depends on the user's device. The limiter bound assumes `AudioBuffer` samples in `[-1, 1]`; louder buffers are the app's responsibility.
+
+## Moving without passing through walls
+
+`slideMove(scene, from, to, radius)` moves a circle of `radius` meters (at least `0.001`) from `from` toward `to`. When the circle touches a wall it stops just short of it and slides along it with the rest of the move, so a player pressing diagonally into a wall glides along it. It returns a new point and never ends across a wall: `wallsBetween(scene, from, result)` is always `0`. A free move returns `to` exactly, so comparing the result with `to` tells you whether the move was blocked.
+
+```ts
+import { slideMove } from '@jltnoorg/echocore';
+
+const BODY_RADIUS = 0.3; // meters
+const next = slideMove(scene, player.position, wanted, BODY_RADIUS);
+const blocked = next.x !== wanted.x || next.y !== wanted.y;
+player = { ...player, position: next };
+```
+
+Use the same call for every mover (a player, an AI listener, a virtual visitor). It costs one pass over the walls per contact, at most four contacts per move, plus one `wallsBetween` check (up to five in the rare fallback below). If a slide would bend around a wall's end so that the straight path crosses that wall, the result is an earlier contact point, so a single long move may stop short; per-frame steps are not affected.
 
 ## Sonar renderer
 
@@ -188,6 +204,7 @@ const { x, y } = worldToScreen(listener, emitter.position, canvas.width, canvas.
 | `ProbeOptions` | type | `rayCount` 1 to 4096, `maxDistance` in meters, `maxBounces` 0 to 16 (default 0), optional `fan` in radians |
 | `ProbeResult`, `ProbeRay`, `RayHit`, `RaySegment` | types | Per-ray angle (radians), first hit, and path segments (meters) |
 | `wallsBetween(scene, from, to)` | function | Number of walls the straight path crosses; symmetric in `from` and `to` |
+| `slideMove(scene, from, to, radius)` | function | Moves a circle of `radius` meters toward `to`, sliding along walls; never ends across a wall |
 | `relativeBearing(listener, point)` | function | Bearing in radians, `(-PI, PI]`, positive is right |
 | `spatialize(listener, point, occludingWalls, tuning?)` | function | Returns a `SpatialCue` |
 | `SpatialCue` | type | `distance` (m), `bearing` (rad), `pan` `[-1, 1]`, `gain` (linear), `lowpassHz` (Hz), `delaySeconds` (s), `pitchRatio` |
@@ -195,7 +212,7 @@ const { x, y } = worldToScreen(listener, emitter.position, canvas.width, canvas.
 | `DEFAULT_TUNING` | constant | Frozen default tuning |
 | `createTuning(overrides?)` | function | Validated tuning merged over the defaults; throws `RangeError` |
 | `createAudioEngine(options?)` | function | Returns an `AudioEngine`; call from a user gesture |
-| `AudioEngine`, `AudioEngineOptions` | types | `resume`, `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `dispose`; `context`, `maxVoices`, `masterGain` |
+| `AudioEngine`, `AudioEngineOptions` | types | `resume`, `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `setMasterGain`, `dispose`; `context`, `maxVoices`, `masterGain` |
 | `createSonarRenderer(canvas, options?)` | function | Returns a `SonarRenderer` drawing on a Canvas 2D context |
 | `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | types | `setView`, `pulse`, `setDirectionCues`, `start`, `stop`, `dispose`; speeds in m/s, times in seconds; `DirectionCue.bearing` is a relative bearing in radians, like `SpatialCue.bearing` |
 | `worldToScreen(listener, point, width, height, pixelsPerMeter)` | function | World point (m) to canvas pixels in the renderer's view; no validation |
@@ -204,6 +221,10 @@ const { x, y } = worldToScreen(listener, emitter.position, canvas.width, canvas.
 | `hitOpacity(tSeconds, revealAtSeconds, holdSeconds, fadeSeconds)` | function | The renderer's hit alpha in `[0, 1]` over time; no validation |
 
 Every export has TSDoc with units and error behavior.
+
+## Releases
+
+Versions follow semantic versioning. Releases are published from GitHub Actions with npm provenance; the steps are in [docs/releasing.md](https://github.com/hufaei/EchoCore/blob/main/docs/releasing.md).
 
 ## License
 

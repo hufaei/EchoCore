@@ -10,6 +10,7 @@ export type { ParseSceneResult, SceneError } from './scene-format.js';
 export { probe } from './probe.js';
 export type { ProbeOptions, ProbeResult, ProbeRay, RayHit, RaySegment } from './probe.js';
 export { wallsBetween } from './occlusion.js';
+export { slideMove } from './movement.js';
 export { DEFAULT_TUNING, createTuning, relativeBearing, spatialize } from './spatial.js';
 export type { SpatialCue, Tuning } from './spatial.js';
 export { createAudioEngine } from './audio-engine.js';

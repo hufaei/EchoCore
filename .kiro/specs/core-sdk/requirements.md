@@ -8,7 +8,7 @@ Inputs to this spec:
 
 - Scope and API sketch: [product brief, section 4](../../../docs/product-brief.md#4-the-skeleton-echocorecore).
 - Correctness properties: [concept review, F5](../../../docs/concept-review.md#f5-the-invariants-need-sharper-wording-to-be-worth-testing) and `.kiro/steering/core-sdk.md`.
-- Decisions: [ADR-0001](../../../docs/adr/0001-stylized-acoustics-on-true-geometry.md) (true geometry, stylized sound) and [ADR-0003](../../../docs/adr/0003-publish-core-to-npm.md) (publishable package).
+- Decisions: [ADR-0001](../../../docs/adr/0001-stylized-acoustics-on-true-geometry.md) (true geometry, stylized sound), [ADR-0003](../../../docs/adr/0003-publish-core-to-npm.md) (publishable package), and [ADR-0005](../../../docs/adr/0005-publish-under-jltnoorg-scope.md) (package name `@jltnoorg/echocore`).
 
 Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package.
 
@@ -30,7 +30,8 @@ Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package
 
 ## Out of scope
 
-- Publishing to npm. The package is publishable, and the owner publishes it after the implementation is complete.
+- Choosing release versions and running the first publish. The owner sets the version, publishes the first version by hand (npm trusted publishing needs an existing package), and triggers later releases by pushing a tag (R1.9).
+- Physics beyond keeping a circular mover out of walls: no velocity, mass, friction, or collisions between movers (R11).
 - App rules and app vocabulary. They belong to the apps.
 - Physically accurate acoustics, reverb, or impulse responses (ADR-0001).
 - Mobile, touch, and server-side rendering.
@@ -49,6 +50,7 @@ Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package
 6. WHEN the core is built, THE build SHALL first clear `dist/` with a cross-platform command, SHALL then emit JavaScript and declaration files into `dist/`, and the packed package SHALL contain only `dist/`, `package.json`, `LICENSE`, and `README.md`.
 7. THE core tests SHALL run under Vitest in Node without a browser, and property tests SHALL use fast-check.
 8. WHEN a pull request is opened or updated, THE CI workflow SHALL run `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @jltnoorg/echocore pack --dry-run`.
+9. WHEN a tag `core-v<version>` is pushed, THE publish workflow SHALL run the same checks, SHALL fail without publishing when `<version>` differs from the `version` in the core `package.json`, and SHALL otherwise publish the core to the public npm registry with npm trusted publishing (OIDC), which attaches provenance, and without a stored npm token.
 
 ### R2. Scene model and coordinate convention
 
@@ -140,6 +142,7 @@ Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package
 7. THE engine SHALL offer one-shot sounds and looping sounds attached to emitter ids, with updates for position and cue.
 8. WHEN the engine is disposed, THE engine SHALL stop all sources and disconnect all nodes, and SHALL close the context if it created it.
 9. WHEN an engine method receives a position or heading that is not finite or not finite as a 32-bit float (`Number.isFinite(Math.fround(v))`), or a cue whose `gain` is not of type number or not in `[0, 1]`, whose `pitchRatio` or `lowpassHz` is not finite and positive, whose `delaySeconds` is not finite and non-negative, or any of whose fields the engine uses (`gain`, `pitchRatio`, `lowpassHz`, `delaySeconds`; not `distance`, `bearing`, or `pan`) is not finite as a 32-bit float, THE engine SHALL throw a `RangeError` naming the argument before changing any audio state or stealing or claiming a voice.
+10. THE engine SHALL provide `setMasterGain(gain)`, which ramps the master gain to `gain` (linear, in `[0, 1]`) without an audible click. WHEN `gain` is not of type number or not in `[0, 1]`, THE engine SHALL throw a `RangeError` and SHALL NOT change the master gain. After dispose, the call SHALL be a no-op.
 
 ### R9. Sonar renderer
 
@@ -162,3 +165,17 @@ Requirements use EARS wording. "THE core" means the `@jltnoorg/echocore` package
 2. EVERY public export SHALL have TSDoc that states units (meters, seconds, radians, linear gain, hertz).
 3. THE core SHALL ship a README with a short "hello echo" example that parses a scene, probes it, and spatializes an emitter.
 4. WHEN the public API or the scene format changes incompatibly, THE change SHALL update this spec and bump the version.
+
+### R11. Movement against walls
+
+**User story:** As an app developer, I want to move a listener or any other mover without passing through walls, so that players, wraiths, and building visitors slide along walls instead of tunneling through them, with one rule shared by every app.
+
+1. THE core SHALL provide `slideMove(scene, from, to, radius)` that treats the mover as a circle of `radius` meters centered on its position, moves it from `from` toward `to`, and returns the position where it ends.
+2. WHEN the circle would touch a wall on the way, THE move SHALL stop at the contact and SHALL continue with the rest of the displacement projected along the wall (sliding), for a bounded number of contacts.
+3. THE straight segment from `from` to the returned position SHALL cross no wall (`wallsBetween(scene, from, result) === 0`).
+4. WHEN `from` is at least `radius` from every wall, THE returned position SHALL be at least `radius` from every wall, within `1e-6` m.
+5. WHEN `from` is closer than `radius` to a wall, THE move SHALL NOT bring the mover closer to that wall beyond the rounding tolerance stated in the design, and it MAY move along or away from it.
+6. THE distance from `from` to the returned position SHALL NOT exceed the distance from `from` to `to`, within rounding.
+7. WHEN no wall comes within `radius` of the straight segment from `from` to `to`, THE result SHALL equal `to` exactly.
+8. WHEN `from` or `to` is not finite, or `radius` is not a finite number of at least `0.001` m, THE core SHALL throw a `RangeError`.
+9. FOR valid input, THE result SHALL be finite.

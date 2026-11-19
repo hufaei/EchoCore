@@ -447,3 +447,237 @@ const pitchPairArb = positiveFinite.chain((pitchNear) => positiveUpTo(pitchNear)
 export const tuningOverridesArb: fc.Arbitrary<Partial<Tuning>> = fc
   .tuple(independentTuningFieldsArb, fc.option(lowpassPairArb, { nil: undefined }), fc.option(pitchPairArb, { nil: undefined }))
   .map(([fields, lowpass, pitch]) => ({ ...fields, ...lowpass, ...pitch }));
+
+// ---------------------------------------------------------------------------------------------
+// Movement inputs
+// ---------------------------------------------------------------------------------------------
+
+/** A `slideMove` input, labeled with the generator branch that built it (for counterexample reports). */
+export interface MovementCase {
+  readonly kind: string;
+  readonly scene: Scene;
+  readonly from: Vec2;
+  readonly to: Vec2;
+  readonly radius: number; // meters
+}
+
+/** Double spread evenly across `[min, max]` (unlike `finiteIn`, which favors small magnitudes), never `-0`. */
+const evenIn = (min: number, max: number): fc.Arbitrary<number> =>
+  unitInterval.map((f) => withoutNegativeZero(Math.min(max, min + f * (max - min))));
+
+const evenPointIn = (bounds: Bounds): fc.Arbitrary<Vec2> =>
+  fc.record({ x: evenIn(0, bounds.width), y: evenIn(0, bounds.height) }, plain);
+
+const evenSegmentIn = (bounds: Bounds): fc.Arbitrary<Segment> =>
+  fc.tuple(evenPointIn(bounds), evenPointIn(bounds)).filter(longEnough);
+
+const clampInto = (bounds: Bounds, x: number, y: number): Vec2 => at(clampTo(x, bounds.width), clampTo(y, bounds.height));
+
+const diagonalOf = (bounds: Bounds): number => Math.hypot(bounds.width, bounds.height);
+
+/** Mover radius in `[0.05, 2]` m, including both ends. */
+const moverRadiusArb: fc.Arbitrary<number> = fc.oneof({ arbitrary: evenIn(0.05, 2), weight: 4 }, { arbitrary: fc.constantFrom(0.05, 2), weight: 1 });
+
+// Small bounds make the mover large relative to the room; medium bounds give room to slide.
+const movementBoundsArb: fc.Arbitrary<Bounds> = fc.oneof(boundsArb, fc.record({ width: evenIn(2, 50), height: evenIn(2, 50) }, plain));
+
+// Move lengths: mostly within a few radii of a contact, sometimes up to the bounds diagonal.
+const moveLengthArb = (bounds: Bounds, r: number): fc.Arbitrary<number> =>
+  fc.oneof({ arbitrary: evenIn(0, 4 * r + 1), weight: 3 }, { arbitrary: evenIn(0, diagonalOf(bounds)), weight: 1 });
+
+interface MoveSetup {
+  readonly kind: string;
+  readonly walls: readonly Segment[];
+  readonly from: Vec2;
+  readonly to: Vec2;
+}
+
+const nearWallKinds = ['straight at a wall', 'diagonally into a wall', 'just past a wall end', 'beyond a wall'] as const;
+
+// `from` sits `radius + gap` off one side of a wall (so it usually starts clear), and `to` is
+// aimed at, into, past the end of, or through that wall.
+const nearWallSetupArb = (bounds: Bounds, r: number): fc.Arbitrary<MoveSetup> =>
+  fc
+    .record(
+      {
+        wall: evenSegmentIn(bounds),
+        kind: fc.constantFrom(...nearWallKinds),
+        side: fc.constantFrom(-1, 1),
+        s: unitInterval,
+        gap: fc.oneof(fc.constant(0), evenIn(0, r), evenIn(0, 4 * r)),
+        depth: moveLengthArb(bounds, r),
+        along: evenIn(-0.5, 1.5),
+        atB: fc.boolean(),
+        past: fc.oneof(fc.constant(0), evenIn(0, 1e-6), evenIn(0, 2 * r)),
+        offset: evenIn(-2 * r, 2 * r),
+      },
+      plain,
+    )
+    .map(({ wall: [a, b], kind, side, s, gap, depth, along, atB, past, offset }): MoveSetup => {
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      const nx = -uy * side; // unit normal toward `from`'s side
+      const ny = ux * side;
+      const onWall = (k: number): Vec2 => ({ x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) });
+      const lift = r + gap;
+      const start = onWall(s);
+      const from = clampInto(bounds, start.x + nx * lift, start.y + ny * lift);
+      let to: Vec2;
+      if (kind === 'straight at a wall') {
+        to = clampInto(bounds, from.x - nx * depth, from.y - ny * depth);
+      } else if (kind === 'diagonally into a wall') {
+        const q = onWall(along);
+        to = clampInto(bounds, q.x + nx * (lift - depth), q.y + ny * (lift - depth));
+      } else if (kind === 'beyond a wall') {
+        const q = onWall(Math.min(1, Math.max(0, along)));
+        to = clampInto(bounds, q.x - nx * depth, q.y - ny * depth);
+      } else {
+        const e = atB ? b : a;
+        const out = atB ? 1 : -1;
+        to = clampInto(bounds, e.x + out * ux * past + nx * offset, e.y + out * uy * past + ny * offset);
+      }
+      return { kind, walls: [[a, b]], from, to };
+    });
+
+// A free move from `from`: a heading and a length, clamped to the bounds.
+const moveFrom = (bounds: Bounds, from: Vec2, heading: number, length: number): Vec2 =>
+  clampInto(bounds, from.x + length * Math.cos(heading), from.y + length * Math.sin(heading));
+
+/** `[lo, hi]` inside `[0, max]`, spread evenly, with `hi - lo` at least twice the generated wall minimum. */
+const evenSpanIn = (max: number): fc.Arbitrary<readonly [number, number]> =>
+  fc.tuple(unitInterval, unitInterval).map(([f, g]) => {
+    const minSpan = 2 * MIN_GENERATED_WALL_LENGTH;
+    const lo = f * (max - minSpan);
+    return [lo, Math.min(max, lo + minSpan + g * (max - lo - minSpan))] as const;
+  });
+
+// `from` inside a closed axis-aligned box, at least `radius` from its walls when the box is wide
+// enough; `to` anywhere in the bounds (often outside the box) or a free move from `from`.
+const boxSetupArb = (bounds: Bounds, r: number): fc.Arbitrary<MoveSetup> =>
+  fc
+    .record(
+      {
+        xs: evenSpanIn(bounds.width),
+        ys: evenSpanIn(bounds.height),
+        fx: unitInterval,
+        fy: unitInterval,
+        target: evenPointIn(bounds),
+        heading: evenIn(-Math.PI, Math.PI),
+        length: moveLengthArb(bounds, r),
+        free: fc.boolean(),
+      },
+      plain,
+    )
+    .map(({ xs: [x1, x2], ys: [y1, y2], fx, fy, target, heading, length, free }): MoveSetup => {
+      const inside = (lo: number, hi: number, f: number): number => (hi - lo > 2 * r ? lo + r + f * (hi - lo - 2 * r) : lo + f * (hi - lo));
+      const from = at(inside(x1, x2, fx), inside(y1, y2, fy));
+      return {
+        kind: 'inside a closed box',
+        walls: closedLoop([at(x1, y1), at(x2, y1), at(x2, y2), at(x1, y2)]),
+        from,
+        to: free ? moveFrom(bounds, from, heading, length) : target,
+      };
+    });
+
+// Two walls sharing a corner with an opening angle below PI (a concave corner for a mover inside
+// it). `from` is on the bisector, `radius + gap` from both wall lines; `to` is aimed along the
+// bisector into the corner (or through it, past the shared endpoint) or is a free move.
+const cornerSetupArb = (bounds: Bounds, r: number): fc.Arbitrary<MoveSetup> =>
+  fc
+    .record(
+      {
+        corner: evenPointIn(bounds),
+        heading: fc.oneof(fc.constantFrom(0, Math.PI / 2, Math.PI, -Math.PI / 2), evenIn(-Math.PI, Math.PI)),
+        opening: fc.oneof(fc.constant(Math.PI / 2), evenIn(0.3, Math.PI - 0.3)),
+        gap: fc.oneof(fc.constant(0), evenIn(0, 2 * r)),
+        extra1: evenIn(0.02, 4 * r + 2),
+        extra2: evenIn(0.02, 4 * r + 2),
+        aim: evenIn(-2, 1),
+        moveHeading: evenIn(-Math.PI, Math.PI),
+        length: moveLengthArb(bounds, r),
+        free: fc.boolean(),
+      },
+      plain,
+    )
+    .map(({ corner: c, heading, opening, gap, extra1, extra2, aim, moveHeading, length, free }): MoveSetup => {
+      const half = opening / 2;
+      const dist = (r + gap) / Math.sin(half);
+      const reachOnWall = dist * Math.cos(half);
+      const end = (angle: number, extra: number): Vec2 =>
+        clampInto(bounds, c.x + (reachOnWall + extra) * Math.cos(angle), c.y + (reachOnWall + extra) * Math.sin(angle));
+      const bisector = heading + half;
+      const from = clampInto(bounds, c.x + dist * Math.cos(bisector), c.y + dist * Math.sin(bisector));
+      const to = free
+        ? moveFrom(bounds, from, moveHeading, length)
+        : clampInto(bounds, c.x + aim * dist * Math.cos(bisector), c.y + aim * dist * Math.sin(bisector));
+      return {
+        kind: 'in a concave corner',
+        walls: [
+          [c, end(heading, extra1)],
+          [c, end(heading + opening, extra2)],
+        ],
+        from,
+        to,
+      };
+    });
+
+const farthestCorner = (bounds: Bounds, p: Vec2): Vec2 => at(p.x * 2 < bounds.width ? bounds.width : 0, p.y * 2 < bounds.height ? bounds.height : 0);
+
+// A `sceneArb` scene with `from` and `to` anywhere in the bounds, `to` equal to `from`, or `to`
+// at the farthest bounds corner (a move up to the bounds diagonal).
+const randomSceneMoveArb: fc.Arbitrary<MovementCase> = sceneArb.chain((scene) =>
+  fc
+    .tuple(moverRadiusArb, fc.oneof(pointIn(scene.bounds), evenPointIn(scene.bounds)))
+    .chain(([radius, from]) =>
+      fc
+        .oneof(
+          { arbitrary: fc.oneof(pointIn(scene.bounds), evenPointIn(scene.bounds)), weight: 4 },
+          { arbitrary: fc.constant({ ...from }), weight: 1 },
+          { arbitrary: fc.constant(farthestCorner(scene.bounds, from)), weight: 1 },
+        )
+        .map((to): MovementCase => ({ kind: 'random scene', scene, from, to, radius })),
+    ),
+);
+
+// A constructed setup plus up to 3 random walls, which may block or overlap the mover.
+const constructedMoveArb: fc.Arbitrary<MovementCase> = movementBoundsArb.chain((bounds) =>
+  moverRadiusArb.chain((radius) =>
+    fc
+      .tuple(
+        fc.oneof(
+          { arbitrary: nearWallSetupArb(bounds, radius), weight: 4 },
+          { arbitrary: boxSetupArb(bounds, radius), weight: 1 },
+          { arbitrary: cornerSetupArb(bounds, radius), weight: 1 },
+        ),
+        fc.array(evenSegmentIn(bounds), { maxLength: 3 }),
+      )
+      // Clamping a corner wall to the bounds can shorten it below the generated minimum.
+      .filter(([setup]) => setup.walls.every(longEnough))
+      .map(
+        ([setup, extra]): MovementCase => ({
+          kind: setup.kind,
+          scene: {
+            version: 1,
+            bounds,
+            walls: [...setup.walls, ...extra].map(([a, b], i): Wall => ({ id: `w${i}`, a, b })),
+            emitters: [],
+          },
+          from: setup.from,
+          to: setup.to,
+          radius,
+        }),
+      ),
+  ),
+);
+
+/**
+ * `slideMove` inputs for core-sdk Properties 15 and 16: valid scenes, `from` and `to` inside the
+ * bounds, radius in `[0.05, 2]` m. Mixes random scenes with free targets, zero moves, and moves
+ * up to the bounds diagonal; targets aimed straight at, diagonally into, just past the ends of,
+ * and beyond (through) a wall; and `from` inside a closed box or in a concave corner.
+ */
+export const movementCaseArb: fc.Arbitrary<MovementCase> = fc.oneof(
+  { arbitrary: randomSceneMoveArb, weight: 1 },
+  { arbitrary: constructedMoveArb, weight: 4 },
+);

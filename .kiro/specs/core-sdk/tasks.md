@@ -4,7 +4,7 @@
 
 Each top-level group can ship as its own pull request. Inside a group, tasks run in order. From group 2 on, every group ships with tests, written before or alongside the implementation and derived from the spec rather than from the code. Every group ends with a checkpoint where `pnpm typecheck` and `pnpm test` pass.
 
-References: requirements in [requirements.md](requirements.md) (R1 to R10), properties and module design in [design.md](design.md) (Property 1 to Property 14).
+References: requirements in [requirements.md](requirements.md) (R1 to R11), properties and module design in [design.md](design.md) (Property 1 to Property 16).
 
 ## Tasks
 
@@ -149,27 +149,42 @@ References: requirements in [requirements.md](requirements.md) (R1 to R10), prop
     - _Requirements: R10.3_
   - [x] 7.7 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @jltnoorg/echocore pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and a second whole-SDK review finds no blocking or major issues
 
+- [x] 8. Movement, runtime volume, and releasing
+  - [x] 8.1 Movement: tests first, then `slideMove`
+    - Tests first: `test/movement.property.test.ts` for Properties 15 and 16, with an independent point-to-segment and segment-to-segment distance in the test file; `test/movement.test.ts` for the movement example cases in the design. Confirm they fail against a stub that returns `to`.
+    - Then implement `src/movement.ts` per the design ("Movement"): capsule contact test, slide loop with `MAX_CONTACTS = 4` and `SKIN = 1e-6` m, the final `wallsBetween` check with waypoint fallback, the shared point check, no per-wall allocation. Export `slideMove` from `src/index.ts` with TSDoc stating meters and the radius bound.
+    - _Requirements: R11_
+    - _Properties: 15, 16_
+  - [x] 8.2 Runtime master volume
+    - Tests first: `assertMasterGain` boundary examples in `test/audio-engine.test.ts`.
+    - Implement `assertMasterGain` (internal, used by the options check and by `setMasterGain`) and `AudioEngine.setMasterGain` with a 0.05 s `setTargetAtTime` ramp; a no-op after dispose; TSDoc in linear gain.
+    - Add a keyboard-operable master volume slider to `packages/core/demo/` that calls `setMasterGain`.
+    - _Requirements: R8.10_
+  - [x] 8.3 CI and the publish workflow
+    - `ci.yml`: `concurrency` that cancels an in-progress run on the same ref, and a job `timeout-minutes`.
+    - `publish.yml` per the design ("Releasing"), and `docs/releasing.md` with the owner's one-time setup and release steps.
+    - The version stays `0.0.0`; the owner sets it when releasing.
+    - _Requirements: R1.9_
+  - [x] 8.4 Docs in sync
+    - `packages/core/README.md`: `slideMove`, `setMasterGain`, and a link to `docs/releasing.md`. Root `README.md` status line. Use the `jl-doc-steward` skill.
+    - _Requirements: R10.2, R10.3_
+  - [x] 8.5 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, `pnpm --filter @jltnoorg/echocore pack --dry-run` lists only `dist/`, `package.json`, `LICENSE`, and `README.md`, and one review of the whole group 8 diff finds no blocking issues
+
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each group's test task before its implementation tasks.
-- The graph lists only incomplete leaf tasks. Groups 1 to 6 have no open leaf tasks, and checkpoint tasks (including 7.7) are left out because they gate a group rather than produce code.
+- The graph lists only incomplete leaf tasks. Groups 1 to 8 are done, so it is empty; checkpoint tasks are never listed because they gate a group rather than produce code.
 - Group 6 builds on the finished probing and spatial APIs and does not depend on group 5. Task 6.4 edits `src/index.ts`, which task 5.4 already changed, so it must keep the existing audio exports.
 - Task 6.5 runs last so the README describes the final exports.
 - Group 7 hardens the core after the whole-SDK review. Its tasks run one at a time, because they share one working tree and each test-first step leaves failing tests until its implementation lands.
 - Group 7 changes the public API (new exports, a new default `pulseSpeed`, stricter audio validation, the origin-on-a-wall rule). The package is still unpublished at version `0.0.0`, so the version stays `0.0.0`; the owner sets the first published version.
-- For `echocore-map-scout`: the `.echocore.json` format is unchanged except error paths, which now use bracket form for non-identifier keys (for example `walls[0]["a b"]`). The design now also states rules that were already enforced: `version` is a single integer, bounds are not walls, coordinates lie in bounds with no tolerance, and ids are unique per list.
+- Group 8 adds API (`slideMove`, `AudioEngine.setMasterGain`) without changing existing behavior, and adds the release workflow. 8.1 and 8.3 touch different files and can run in parallel. 8.2 needs no `index.ts` change (`setMasterGain` is a method of the exported `AudioEngine`); it runs after 8.1 only to keep one test-first change in the working tree at a time. The owner reviews group 8 once, as a whole.
+- For `echocore-map-scout`: the package is now `@jltnoorg/echocore` (ADR-0005). The `.echocore.json` format is unchanged by group 8. From group 7: the format is unchanged except error paths, which now use bracket form for non-identifier keys (for example `walls[0]["a b"]`). The design now also states rules that were already enforced: `version` is a single integer, bounds are not walls, coordinates lie in bounds with no tolerance, and ids are unique per list.
 
 ## Task Dependency Graph
 
 ```json
 {
-  "waves": [
-    { "id": 0, "tasks": ["7.1"] },
-    { "id": 1, "tasks": ["7.2"] },
-    { "id": 2, "tasks": ["7.3"] },
-    { "id": 3, "tasks": ["7.4"] },
-    { "id": 4, "tasks": ["7.5"] },
-    { "id": 5, "tasks": ["7.6"] }
-  ]
+  "waves": []
 }
 ```
