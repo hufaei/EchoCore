@@ -115,6 +115,12 @@ describe('planEventSounds', () => {
   ])('with a wraith hunting before %s and after %s plays %j', (huntingBefore, huntingAfter, expected) => {
     expect(ids(planEventSounds([], eventContext(labLevel(), { huntingBefore, huntingAfter })).requests)).toEqual(expected);
   });
+
+  it('resolves the hunt tone on a win even while the wraith still hunts', () => {
+    const won: SimEvent[] = [{ kind: 'won', seconds: 60 }];
+    const sounds = ids(planEventSounds(won, eventContext(labLevel(), { huntingBefore: true, huntingAfter: true })).requests);
+    expect(sounds).toEqual(['escape', 'huntExit']);
+  });
 });
 
 describe('planLoops', () => {

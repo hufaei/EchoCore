@@ -89,7 +89,7 @@ Every sound is synthesized at startup with `OfflineAudioContext` from fixed seed
 - **Variant pools:** frequent sounds have 3 or 4 genuinely different renders, played in shuffle order with no immediate repeat, with small pitch offsets and level offsets that only go down.
 - **Material and layers:** footsteps take the floor and the gait as parameters; sneaking along a wall adds a scrape layer on the step.
 - **Enter, loop, exit:** the door grind and the hunt tone (a seamless Shepard-Risset glide).
-- **Buses and snapshots:** `player`, `threat`, `ambience`, `ui`, `stinger`. A clap, the key, death, and pause duck other buses by about 3 dB with short ramps. The clap never ducks the threat bus, so it never masks a wraith.
+- **Buses and snapshots:** `player`, `threat`, `ambience`, `ui`, `stinger`. A clap, the key, and death duck other buses by about 3 dB with short ramps; pause ducks the threat and ambience buses by about 6 dB and muffles them. The clap never ducks the threat bus, so it never masks a wraith.
 - **Murmur machine:** wraith whispers are streams of short formant syllables (pools A, B, C) whose rate, pitch, and bend follow the wraith's mode.
 - **Key:** pitched sounds are tuned to D minor, with three named exceptions (the escape's F-sharp, the death sting's E-flat, and the Shepard glide).
 - **Safety:** every buffer peaks at -6 dBFS, every gain is a product of factors in `[0, 1]`, and the core limiter sits on the master. Reduced intensity softens the death sting and halves the stingers and the hunt tone.

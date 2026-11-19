@@ -20,22 +20,22 @@ type Rng = () => number;
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 /**
- * Attack, exponential decay, AM, and a 10 ms release to silence at the end, as a gain curve. A loop
- * layer has neither attack nor release: the engine fades loops in and out, and an envelope edge
- * inside the seam crossfade would dip every cycle.
+ * Attack, exponential decay, AM, and a 10 ms release to silence at the end, as a gain curve. A layer
+ * that spans a whole loop (`flat`) has neither attack nor release: the engine fades loops in and
+ * out, and an envelope edge inside the seam crossfade would dip every cycle.
  */
-function envelopeCurve(duration: number, attack: number, decay: number | null, gain: number, am?: { hz: number; depth: number }, loop = false): Float32Array {
+function envelopeCurve(duration: number, attack: number, decay: number | null, gain: number, am?: { hz: number; depth: number }, flat = false): Float32Array {
   const n = Math.max(8, Math.ceil(duration * CURVE_RATE));
   const curve = new Float32Array(n);
   const release = Math.min(0.01, duration / 4);
   for (let i = 0; i < n; i++) {
     const t = (i / (n - 1)) * duration;
-    let v = loop ? 1 : t < attack ? t / attack : decay === null ? 1 : Math.exp(-(t - attack) / decay);
-    if (!loop && t > duration - release) v *= Math.max(0, (duration - t) / release);
+    let v = flat ? 1 : t < attack ? t / attack : decay === null ? 1 : Math.exp(-(t - attack) / decay);
+    if (!flat && t > duration - release) v *= Math.max(0, (duration - t) / release);
     if (am !== undefined) v *= 1 - am.depth * 0.5 * (1 - Math.cos(2 * Math.PI * am.hz * t));
     curve[i] = v * gain;
   }
-  if (!loop) {
+  if (!flat) {
     curve[0] = 0;
     curve[n - 1] = 0;
   }
@@ -64,7 +64,7 @@ function shaped(ctx: BaseAudioContext, at: number, duration: number, curve: Floa
   return g;
 }
 
-function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, rng: Rng, extend: number, loop: boolean): void {
+function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, rng: Rng, extend: number, flat: boolean): void {
   const jitter = layer.jitter ?? 0.1;
   const count = layer.repeat === undefined ? 1 : layer.repeat.min + Math.floor(rng() * (layer.repeat.max - layer.repeat.min + 1));
   for (let k = 0; k < count; k++) {
@@ -78,7 +78,7 @@ function renderNoise(ctx: BaseAudioContext, out: AudioNode, layer: NoiseLayer, r
       filter.frequency.setValueAtTime(hz, at);
       filter.frequency.exponentialRampToValueAtTime(layer.sweepToHz * (hz / layer.hz), at + layer.durationSeconds);
     }
-    const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, layer.decaySeconds, layer.gain, layer.am, loop));
+    const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, layer.decaySeconds, layer.gain, layer.am, flat));
     source.connect(filter).connect(env).connect(out);
     source.start(at);
   }
@@ -92,7 +92,7 @@ const vary = (rng: Rng, spread: number): number => 1 + spread * (2 * rng() - 1);
  * key: partial levels by 20 %, decay by 10 %, a later onset by up to 5 ms, formant targets by 10 %,
  * and vibrato depth by 20 % (its rate keeps whole cycles in a loop).
  */
-function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loop: boolean, extend: number, rng: Rng): void {
+function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loop: boolean, flat: boolean, extend: number, rng: Rng): void {
   const at = layer.startSeconds > 0 ? layer.startSeconds + 0.005 * (2 * rng() - 1) : 0;
   const duration = layer.durationSeconds + extend;
   const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: layer.lowpassHz, Q: 0.707 });
@@ -101,7 +101,7 @@ function renderTone(ctx: BaseAudioContext, out: AudioNode, layer: ToneLayer, loo
     lowpass.frequency.exponentialRampToValueAtTime(layer.lowpassToHz, at + layer.durationSeconds);
   }
   const decay = layer.decaySeconds === null ? null : layer.decaySeconds * vary(rng, 0.1);
-  const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, decay, layer.gain, undefined, loop));
+  const env = shaped(ctx, at, duration, envelopeCurve(duration, layer.attackSeconds, decay, layer.gain, undefined, flat));
   const partials: readonly (readonly [number, number])[] = [[1, 1], ...(layer.partials ?? []).map(([r, g]) => [r, g * vary(rng, 0.2)] as const)];
   let vibrato: GainNode | null = null;
   if (layer.vibrato !== undefined) {
@@ -208,8 +208,10 @@ function renderSyllable(ctx: BaseAudioContext, out: AudioNode, layer: SyllableLa
 }
 
 function renderLayer(ctx: BaseAudioContext, out: AudioNode, recipe: Recipe, layer: Layer, rng: Rng, extend: number): void {
-  if (layer.kind === 'noise') renderNoise(ctx, out, layer, rng, extend, recipe.loop);
-  else if (layer.kind === 'tone') renderTone(ctx, out, layer, recipe.loop, extend, rng);
+  // Only a layer that spans the whole loop is flat; drips and creaks inside a loop keep their envelopes.
+  const flat = recipe.loop && layer.kind !== 'syllable' && layer.kind !== 'shepard' && layer.startSeconds === 0 && layer.durationSeconds >= recipe.seconds;
+  if (layer.kind === 'noise') renderNoise(ctx, out, layer, rng, flat ? extend : 0, flat);
+  else if (layer.kind === 'tone') renderTone(ctx, out, layer, recipe.loop, flat, flat ? extend : 0, rng);
   else if (layer.kind === 'syllable') renderSyllable(ctx, out, layer, rng);
   // Shepard layers are summed in JS after rendering (see shepardSamples).
 }
