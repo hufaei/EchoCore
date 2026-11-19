@@ -14,14 +14,14 @@ inclusion: always
 | Tooling | Node.js 22 or later |
 | License | MIT |
 | Hosting | GitHub Pages, one path per app (ADR-0004) |
-| Distribution | `@echocore/core` published to public npm (ADR-0003) |
+| Distribution | `@jltnoorg/echocore` published to public npm under the owner's `jltnoorg` scope (ADR-0003, ADR-0005) |
 
 ## Dependency policy
 
 - `packages/core` has zero runtime dependencies. Dev dependencies only.
-- Apps depend on `@echocore/core` and, only when justified, on small focused libraries. Reach for platform APIs first (Web Audio, Canvas, `KeyboardEvent`, `File`).
+- Apps depend on `@jltnoorg/echocore` and, only when justified, on small focused libraries. Reach for platform APIs first (Web Audio, Canvas, `KeyboardEvent`, `File`).
 - Every new runtime dependency needs a stated reason in the task summary.
-- `@echocore/core` is a publishable package: `exports` with types, a `files` allowlist, `license`, semantic versioning, and no dependency on workspace-only paths.
+- `@jltnoorg/echocore` is a publishable package: `exports` with types, a `files` allowlist, `license`, semantic versioning, and no dependency on workspace-only paths.
 
 ## Browser APIs
 
@@ -41,8 +41,8 @@ pnpm install
 pnpm test          # vitest --run across the workspace
 pnpm typecheck     # tsc --noEmit across the workspace
 pnpm build         # build the core and both apps
-pnpm --filter @echocore/sonar-sight dev
-pnpm --filter @echocore/echo-crypt dev
+pnpm --filter sonar-sight dev
+pnpm --filter echo-crypt dev
 ```
 
 - Agents run tests once (`--run`). Agents never start watch mode or dev servers; ask the user to run those.

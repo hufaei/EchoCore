@@ -1,5 +1,5 @@
 {
-  "name": "@echocore/core",
+  "name": "@jltnoorg/echocore",
   "version": "0.0.0",
   "description": "Zero-dependency TypeScript SDK for 2D acoustic ray probing, binaural spatial audio, and sonar visuals in the browser.",
   "license": "MIT",

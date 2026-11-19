@@ -1,7 +1,7 @@
 # ADR-NNNN: [Decision Title]
 
 **Date**: YYYY-MM-DD
-**Status**: proposed | accepted | deprecated | superseded by ADR-NNNN
+**Status**: proposed | accepted | accepted; amended by ADR-NNNN | deprecated | superseded by ADR-NNNN
 **Deciders**: [who was involved]
 
 ## Context

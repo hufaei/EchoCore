@@ -26,4 +26,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm --filter @echocore/core pack --dry-run
+      # --fail-if-no-match: a stale package name must fail instead of silently matching nothing.
+      - run: pnpm --filter @jltnoorg/echocore --fail-if-no-match pack --dry-run

@@ -1,7 +1,7 @@
 # ADR-0003: Publish `@echocore/core` to npm
 
 **Date**: 2026-11-16
-**Status**: accepted
+**Status**: accepted; package name and scope amended by [ADR-0005](0005-publish-under-jltnoorg-scope.md) (`@jltnoorg/echocore`)
 **Deciders**: Project owner, with Kiro
 
 ## Context

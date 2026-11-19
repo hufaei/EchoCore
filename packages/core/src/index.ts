@@ -1,5 +1,5 @@
 /**
- * Public entry point of `@echocore/core`. Everything not exported here is internal.
+ * Public entry point of `@jltnoorg/echocore`. Everything not exported here is internal.
  *
  * @packageDocumentation
  */

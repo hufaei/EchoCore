@@ -10,12 +10,12 @@ Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **B
 
 | Path | What it is |
 | --- | --- |
-| `packages/core` | `@echocore/core`, the shared skeleton SDK |
+| `packages/core` | `@jltnoorg/echocore`, the shared skeleton SDK |
 | `apps/sonar-sight` | SonarSight, an accessibility tool for hearing charts and previewing buildings |
 | `apps/echo-crypt` | EchoCrypt, a stealth-horror escape game played mostly by ear |
 | `.kiro/` | Specs, steering, custom agents, skills, and hooks used to build the project |
 
-## The skeleton: `@echocore/core`
+## The skeleton: `@jltnoorg/echocore`
 
 The core knows three things: **walls**, **emitters** (sound sources), and a **listener**. It contains no business or game rules. On top of those three concepts it provides:
 
@@ -79,8 +79,8 @@ Requirements: Node.js 22 or later, pnpm, and headphones.
 ```sh
 pnpm install
 pnpm test
-pnpm --filter @echocore/sonar-sight dev
-pnpm --filter @echocore/echo-crypt dev
+pnpm --filter sonar-sight dev
+pnpm --filter echo-crypt dev
 ```
 
 ## Tech stack

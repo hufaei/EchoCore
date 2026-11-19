@@ -14,7 +14,7 @@ Hear the shape of a room: one small browser SDK turns walls, sound sources, and 
 | Hackathon judges | Understand the idea in seconds, often with the sound off | Demo video, README, live apps |
 | Blind and low-vision people | Get familiar with a building's layout before a visit | SonarSight |
 | Players who like tense, short games | A fresh stealth mechanic built on sound | EchoCrypt |
-| Developers | A lean template for their own spatial-audio app | `@echocore/core` README |
+| Developers | A lean template for their own spatial-audio app | `@jltnoorg/echocore` README |
 | Kiro Crew users | Turn a floor plan into a playable scene | `echocore-map-scout` |
 
 ## 3. Product principles
@@ -25,7 +25,7 @@ Hear the shape of a room: one small browser SDK turns walls, sound sources, and 
 4. **Hearing safety.** Every sound passes one master limiter. No full-scale sounds.
 5. **Lean skeleton.** The core knows walls, emitters, and listeners only. Everything else is app code.
 
-## 4. The skeleton: `@echocore/core`
+## 4. The skeleton: `@jltnoorg/echocore`
 
 ### 4.1 Concept model
 
@@ -236,7 +236,7 @@ Title screen: name, "Headphones strongly recommended", level select (locked unti
 
 - An agent, `map-scout`, that runs the conversion and asks the user about anything it is unsure of.
 - A skill describing the `.echocore.json` format, tag vocabulary, and labeling rules.
-- An MCP server with deterministic tools: `svg_to_segments` (geometry extraction with transforms and scale), `validate_scene` (wraps `parseScene` from `@echocore/core`), and `write_scene`.
+- An MCP server with deterministic tools: `svg_to_segments` (geometry extraction with transforms and scale), `validate_scene` (wraps `parseScene` from `@jltnoorg/echocore`), and `write_scene`.
 - A file action on `.svg` files: "Convert to EchoCore scene".
 - Optional: a UI page that previews the result with the core's sonar renderer.
 

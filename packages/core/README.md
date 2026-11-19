@@ -1,13 +1,13 @@
-# @echocore/core
+# @jltnoorg/echocore
 
-`@echocore/core` is a zero-dependency TypeScript SDK for spatial sound in the browser. It models walls, emitters (sound sources), and one listener in a 2D world, and provides three things on top of them: 2D acoustic ray probing, binaural audio through the browser's Web Audio HRTF panner, and echolocation-style sonar rendering on a `<canvas>`. Distances, bearings, and occlusion are computed from true geometry; the mapping from that geometry to sound is stylized and tunable, and does not model real acoustics ([ADR-0001](https://github.com/hufaei/EchoCore/blob/main/docs/adr/0001-stylized-acoustics-on-true-geometry.md)).
+`@jltnoorg/echocore` is a zero-dependency TypeScript SDK for spatial sound in the browser. It models walls, emitters (sound sources), and one listener in a 2D world, and provides three things on top of them: 2D acoustic ray probing, binaural audio through the browser's Web Audio HRTF panner, and echolocation-style sonar rendering on a `<canvas>`. Distances, bearings, and occlusion are computed from true geometry; the mapping from that geometry to sound is stylized and tunable, and does not model real acoustics ([ADR-0001](https://github.com/hufaei/EchoCore/blob/main/docs/adr/0001-stylized-acoustics-on-true-geometry.md)).
 
 ## Install
 
 ```sh
-npm install @echocore/core
+npm install @jltnoorg/echocore
 # or
-pnpm add @echocore/core
+pnpm add @jltnoorg/echocore
 ```
 
 The package is ESM only and ships TypeScript declarations. Its runtime is the browser. The pure functions (scene parsing, probing, occlusion, spatial mapping) use no DOM or Web Audio types and also run in Node, which is how the tests run them.
@@ -36,7 +36,7 @@ The package is ESM only and ships TypeScript declarations. Its runtime is the br
 This example parses a scene, probes it from the listener, and spatializes one emitter. It uses only the pure functions, so it runs in Node as well as in the browser.
 
 ```js
-import { parseScene, probe, spatialize, wallsBetween } from '@echocore/core';
+import { parseScene, probe, spatialize, wallsBetween } from '@jltnoorg/echocore';
 
 // A 20 m x 10 m scene. Bounds are not walls, so only w-mid returns an echo.
 const text = `{
@@ -91,7 +91,7 @@ emitters[0].position.x: x must be a number between 0 and 20
 `createAudioEngine` builds a Web Audio graph: per voice, source, low-pass filter, gain, and an HRTF `PannerNode`, all routed through one master gain, a limiter, and a fixed output trim. Create it inside a user gesture handler such as a click or key press, because browsers only let an `AudioContext` start from one (autoplay policy). Nothing is created before the call.
 
 ```ts
-import { createAudioEngine, spatialize, wallsBetween, type AudioEngine } from '@echocore/core';
+import { createAudioEngine, spatialize, wallsBetween, type AudioEngine } from '@jltnoorg/echocore';
 
 let engine: AudioEngine | undefined;
 
@@ -127,7 +127,7 @@ async function teardown() {
 `createSonarRenderer` draws pulses on a canvas, in a view centered on the listener with its heading pointing up. Each pulse is a ring that grows from the probe origin; every first hit lights up when the ring reaches it, neighboring hits on the same wall are joined into a short outline, and then they fade. Direction cues are arcs on the canvas edge.
 
 ```ts
-import { createSonarRenderer, probe } from '@echocore/core';
+import { createSonarRenderer, probe } from '@jltnoorg/echocore';
 
 // The app owns canvas sizing and device pixel ratio; the renderer draws in canvas pixels.
 const dpr = window.devicePixelRatio;
@@ -162,7 +162,7 @@ The renderer draws rings, hits, wall outlines, and edge cues, and nothing else. 
 These are pure math and do not validate their inputs. Pass finite values, a `pixelsPerMeter` and `pulseSpeed` above `0`, and non-negative distances and durations; otherwise the result is unspecified and may be `NaN`.
 
 ```ts
-import { DEFAULT_TUNING, hitOpacity, revealTime, worldToScreen } from '@echocore/core';
+import { DEFAULT_TUNING, hitOpacity, revealTime, worldToScreen } from '@jltnoorg/echocore';
 
 // When the app calls sonar.pulse(probe(scene, listener.position, ...)), with the renderer created above (default timing):
 const t0 = performance.now() / 1000;
