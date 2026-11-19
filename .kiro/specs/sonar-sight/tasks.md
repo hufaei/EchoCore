@@ -42,7 +42,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - `test/tags.test.ts` and `test/building.test.ts`: the `tags` and `building` rows of the example tests.
     - _Requirements: R3.4, R5.1, R5.2, R5.3, R5.4, R5.5, R5.6_
   - [ ] 2.2 Implement `tags.ts` and `building.ts`
-    - `Kind`, `KIND_PRIORITY` (`hazard`, `exit`, `escalator`), `readKind`, `readLabel`, `landmarkName`; `Building`, `Landmark`, `createBuilding(scene, fallbackName, serial)`, `DEFAULT_START_HEADING = -PI / 2`, per the design's "Data model" and "Scene tag vocabulary". Exact, case-sensitive matching; wall tags ignored.
+    - `Kind`, `KIND_PRIORITY` (`hazard`, `exit`, `escalator`), `readKind`, `readLabel`, `landmarkName`; `Building`, `Landmark`, `createBuilding(scene, fallbackName, serial)`, `DEFAULT_START_HEADING = -PI / 2`, per the design's "Data Models" and "Scene tag vocabulary". Exact, case-sensitive matching; wall tags ignored.
     - _Requirements: R3.4, R5.1 to R5.6_
   - [ ] 2.3 Write the sample building tests
     - `test/buildings.test.ts`: both samples (imported with `?raw`) parse `ok` through `parseBuildingText`; wall and emitter ids, positions, tags, landmark names, kinds, and starts match the design tables; `meta.source` says the plan is fictional; each start is at least 0.25 m from every wall. The reachability case is added in 3.3.
