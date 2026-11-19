@@ -1,0 +1,1026 @@
+# Design: sonar-sight
+
+## Overview
+
+SonarSight Mode B is a static Vite app in `apps/sonar-sight`. It follows the [shared app conventions](../shared-app-conventions.md) for the workspace, Pages deployment, audio start, sound craft, visuals, and testing. Where this design gives more detail, the detail applies to SonarSight only; nothing here overrides the shared file.
+
+The app has two layers, like the core:
+
+- **Pure modules** hold every app rule: tag reading, building model, import validation, stepping and turning, ping and sweep planning, beacon selection and the loop budget, words for directions and distances, "where am I", the announcement throttle, the key map, gains, and sound recipes as data. They use no DOM or Web Audio types and are tested in Node.
+- **Adapters** wire those rules to the DOM, the core audio engine, the core sonar renderer, the overlay canvas, and `OfflineAudioContext`. They contain no rules. They are checked by hand with the checklists below.
+
+Geometry comes from the core (`probe`, `wallsBetween`, `slideMove`, `relativeBearing`, `spatialize`). The mapping to sound is stylized and tunable (ADR-0001); the app picks its own tunings through `createTuning`.
+
+## Architecture
+
+```mermaid
+graph TD
+  main[main.ts wiring] --> ui[ui.ts DOM adapter]
+  main --> audio[audio.ts engine adapter]
+  main --> overlay[overlay.ts canvas adapter]
+  main --> synth[synth/render.ts OfflineAudioContext]
+  main --> keymap[keymap.ts]
+  main --> motion[motion.ts]
+  main --> sonar[sonar-plan.ts]
+  main --> beacons[beacons.ts]
+  main --> where[where-am-i.ts]
+  main --> ann[announcer.ts]
+  main --> imp[import.ts]
+  imp --> building[building.ts]
+  building --> tags[tags.ts]
+  tags --> text[text.ts]
+  imp --> text
+  where --> words[words.ts]
+  sonar --> cues[cues.ts]
+  beacons --> cues
+  motion --> cues
+  cues --> mixer[mixer.ts]
+  cues --> scale[scale.ts]
+  cues --> variants[variants.ts]
+  variants --> rng[rng.ts]
+  synth --> recipes[synth/recipes.ts]
+  synth --> rng
+  config[config.ts constants and tunings]
+  core[(@jltnoorg/echocore)]
+  motion --> core
+  sonar --> core
+  beacons --> core
+  where --> core
+  imp --> core
+  audio --> core
+  overlay --> core
+```
+
+Every module may import `config.ts`; those edges are left out of the graph.
+
+| Module | Layer | Contents |
+| --- | --- | --- |
+| `config.ts` | pure | All numeric constants, the two app tunings, bus gains, sound levels, variant counts |
+| `text.ts` | pure | `cleanText`, `plural` |
+| `tags.ts` | pure | `Kind`, `KIND_PRIORITY`, `readKind`, `readLabel`, `landmarkName` |
+| `building.ts` | pure | `Building`, `Landmark`, `createBuilding`, `DEFAULT_START_HEADING` |
+| `import.ts` | pure | `MAX_IMPORT_BYTES`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, `ImportOutcome` |
+| `motion.ts` | pure | `Explorer`, `createExplorer`, `headingOf`, `listenerOf`, `step`, `turn` |
+| `keymap.ts` | pure | `Command`, `KeyInput`, `KeyContext`, `KEY_BINDINGS`, `resolveKey`, `acceptRepeat` |
+| `words.ts` | pure | `describeBearing`, `formatDistance`, `compassName`, `compassDegrees`, `formatHeading`, `formatPosition`, `occlusionWords` |
+| `where-am-i.ts` | pure | `nearestLandmarks`, `whereAmI` |
+| `announcer.ts` | pure | `ThrottleState`, `createThrottle`, `submit`, `tick` |
+| `rng.ts` | pure | `createRng` (mulberry32), `hashSeed` |
+| `variants.ts` | pure | `VariantPicker`, `createVariantPicker` |
+| `scale.ts` | pure | `SCALE_SEMITONES`, `quantizeToScale` |
+| `mixer.ts` | pure | `composeGain`, `duckFactor`, `Snapshot` |
+| `cues.ts` | pure | `SoundRequest`, `headLockedSound`, `directSound`, `echoSound`, `stepSounds` |
+| `sonar-plan.ts` | pure | `planPing`, `planSweep`, `clockwiseOffset`, `Reveal`, `PingPlan`, `SweepPlan`, `SweepSector` |
+| `beacons.ts` | pure | `selectBeacons`, `BeaconDriver`, `createBeaconDriver`, `updateBeacons`, `forgetBeacon`, `beaconCue`, `loopId` |
+| `settings.ts` | pure | `VOLUME_KEY`, `parseStoredVolume`, `stepVolume` |
+| `help.ts` | pure | `helpModel` (key rows and audio mapping text, from `KEY_BINDINGS`) |
+| `synth/recipes.ts` | pure | `SoundId`, `RECIPES` (parameters of every sound as data) |
+| `synth/render.ts` | adapter | Renders recipes with `OfflineAudioContext` into a sound bank of `AudioBuffer`s |
+| `audio.ts` | adapter | Owns the `AudioEngine`; plays `SoundRequest`s; applies beacon actions; volume |
+| `overlay.ts` | adapter | Canvas sizing (device pixel ratio), the overlay canvas: landmark markers, listener, north indicator |
+| `ui.ts` | adapter | Shell DOM, dialogs, side panel, live regions, blackout, import button and drop, volume slider |
+| `main.ts` | adapter | Startup, the frame loop, key handling, and wiring between the modules |
+
+Layout:
+
+```text
+apps/sonar-sight/
+├── index.html
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── README.md                  # written in task 7.2
+├── src/
+│   ├── main.ts
+│   ├── style.css
+│   ├── buildings/
+│   │   ├── clinic-lobby.echocore.json
+│   │   └── subway-concourse.echocore.json
+│   ├── synth/
+│   │   ├── recipes.ts
+│   │   └── render.ts
+│   └── (the modules in the table above)
+└── test/
+    ├── arbitraries.ts
+    ├── *.test.ts
+    └── *.property.test.ts
+```
+
+Sample files are imported with Vite's `?raw` suffix (`import clinicText from './buildings/clinic-lobby.echocore.json?raw'`), so they are bundled (no runtime fetch, R1.4) and go through the same text pipeline as imports (R3.2). Tests import them the same way; Vitest supports `?raw`, so no Node types are needed.
+
+`tsconfig.json` extends `../../tsconfig.base.json` with `module: "ESNext"`, `moduleResolution: "Bundler"`, `types: ["vite/client"]`, `noEmit: true`, and includes `src`, `test`, and `vite.config.ts`. If the EchoCrypt app already exists, match its tsconfig and Vite config instead, so the two apps stay alike.
+
+## Conventions
+
+- Coordinates, angles, and bearings follow the core convention exactly (`core-sdk.md`): meters, `x` east, `y` south, radians from `+x` toward `+y`, headings normalized to `(-PI, PI]`, positive relative bearing on the right. Compass bearings exist only in words (`words.ts`): `c = normalizeAngle(heading + PI / 2)`, so north is `0` and east is `PI / 2`.
+- App time is in seconds from `performance.now() / 1000`, the renderer's clock. Names carry units (`...Seconds`, `...Meters`, `...Radians`).
+- Gains are linear in `[0, 1]`. Levels in dB appear only in comments and in this design.
+
+## Core API used
+
+Only these exports of `@jltnoorg/echocore` are used.
+
+| Export | Use |
+| --- | --- |
+| `serializeScene` | Writing the two sample buildings in canonical form (task 2.4) |
+| `parseScene`, `SCENE_LIMITS`, `Scene`, `Emitter`, `Wall`, `Listener`, `Vec2`, `SceneError` | Validate samples and imports; types |
+| `normalizeAngle` | Headings, sector bearings |
+| `probe` | Ping fan, sweep sectors, "wall ahead" in "where am I" |
+| `wallsBetween` | Beacon occlusion, reveal line of sight, "through a wall" |
+| `slideMove` | Every step (R6.3) |
+| `relativeBearing` | Reveal fan test, bearing words |
+| `spatialize`, `createTuning`, `Tuning`, `SpatialCue`, `DEFAULT_TUNING` | Echo, bump, and beacon cues; app tunings |
+| `createAudioEngine`, `AudioEngine` | One engine, created in the Start handler; `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `setMasterGain`, `resume`, `dispose` |
+| `createSonarRenderer`, `SonarRenderer`, `DirectionCue` | Sonar canvas, pulses, edge cues |
+| `worldToScreen`, `revealTime`, `hitOpacity` | Overlay markers in the same view and timing |
+
+Behaviors of the core that shape this design, none of which needs a core change:
+
+- `startLoop` starts at the cue's gain at once, and `stopLoop` stops at once. The app fades in by starting a loop with gain `0` and calling `updateLoop` with the target gain in the same frame (the engine ramps with a 0.05 s time constant), and fades out by calling `updateLoop` with gain `0` and calling `stopLoop` 0.3 s later (six time constants).
+- `updateLoop` does not change the playback rate, so beacon tunings fix `pitchNear = pitchFar = 1`.
+- A renderer pulse starts when `pulse` is called, so sweep sectors are pulsed from the frame loop at their start time. The renderer always draws a full-circle ring, even for a fan probe, so a sweep shows one ring per sector (16 overlapping rings over the sweep); this is accepted and is not clipped.
+- The renderer has no "clear pulses" method; on a building change the app disposes the renderer and creates a new one on the same canvas.
+- `playOneShot` steals the oldest one-shot when the pool is full. Sweep echoes are therefore handed to the engine just before they are due, never all at once (see "Sweep").
+
+## Data model
+
+```ts
+type Kind = 'exit' | 'escalator' | 'hazard';
+
+interface Landmark {
+  readonly emitterId: string;
+  readonly index: number;        // position in scene.emitters, used to break ties
+  readonly kind: Kind | null;    // null: silent landmark
+  readonly name: string;         // display name, already cleaned (R5.4, R5.5)
+  readonly position: Vec2;       // meters
+}
+
+interface Building {
+  readonly serial: number;       // increases with every load; namespaces loop ids
+  readonly name: string;         // cleaned, at most 60 characters
+  readonly scene: Scene;
+  readonly landmarks: readonly Landmark[];   // one per emitter, in file order
+  readonly start: Listener;      // scene.start, or the center of the bounds facing north
+}
+
+interface Explorer {
+  readonly building: Building;
+  readonly position: Vec2;       // meters
+  readonly headingSteps: number; // integer in [0, 24): 15-degree steps from building.start.heading
+}
+```
+
+- `createBuilding(scene, fallbackName, serial)` builds the landmarks with `tags.ts`, takes `meta.name` (cleaned) or the cleaned fallback name, or `"Imported building"` when both are empty, and sets `start` to `scene.start` or `{ position: { x: width / 2, y: height / 2 }, heading: DEFAULT_START_HEADING }` with `DEFAULT_START_HEADING = -PI / 2` (north).
+- `createExplorer(building)` returns `{ building, position: building.start.position, headingSteps: 0 }`.
+- `headingOf(explorer) = normalizeAngle(explorer.building.start.heading + explorer.headingSteps * TURN_STEP_RADIANS)`, and `listenerOf(explorer) = { position, heading: headingOf(explorer) }`. Because `start.heading` is already normalized (the parser normalizes it), `headingSteps = 0` returns it unchanged.
+
+## Scene tag vocabulary (contract with `echocore-map-scout`)
+
+The core treats tags as opaque strings. This section is SonarSight's reading of them, **SonarSight scene tags v1**, and it is the contract the separate `echocore-map-scout` Crew App writes to. A change here updates this spec, the app README (task 7.2), and is noted for map-scout.
+
+| Tag on an emitter | Meaning |
+| --- | --- |
+| `exit` | Beacon of kind exit (soft chime) |
+| `escalator` | Beacon of kind escalator (low hum) |
+| `hazard` | Beacon of kind hazard (slow pulse) |
+| `label:<text>` | Display name `<text>`, for any emitter |
+| anything else | Ignored, and kept in the file untouched |
+
+Rules:
+
+1. Matching is exact and case-sensitive. `Exit`, ` exit`, and `exits` are not kinds; they are ignored like any unknown tag.
+2. When an emitter carries several kind tags, the kind is the first of `hazard`, `exit`, `escalator` that it carries (`KIND_PRIORITY`). Safety information wins, then the way out.
+3. An emitter without a kind tag is a **silent landmark**: no sound, but it is announced by "where am I" and drawn when a ping reveals it. This is how map-scout marks a reception desk, a help point, or restrooms.
+4. **Label tags.** The core `Emitter` has only `id`, `position`, and `tags`, and `SceneMeta` belongs to the whole scene, so names travel in a tag. A tag that starts with exactly `label:` gives the display name: the text after the prefix, passed through `cleanText` (below). The first label tag whose cleaned text is not empty wins. Because a tag holds at most 32 characters (`SCENE_LIMITS.maxTagLength`), a label holds at most 26. Producers should write short names ("Main entrance", "Escalator to platform 1").
+5. Without a usable label, the name is the kind's name (`Exit`, `Escalator`, `Hazard`); for a silent landmark it is the id with `-`, `_`, and `.` replaced by spaces and cleaned (`info-desk` becomes `info desk`), or `Landmark` if that is empty.
+6. Wall tags have no meaning in v1 and are ignored. Candidates for a later version (for example glass or doors) need a spec change first.
+7. SonarSight never rewrites a file, so unknown tags written by other tools (for example EchoCrypt level tags) survive.
+
+`cleanText(raw, maxLength)` removes C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, label 26, JSON error detail 160, one problem line 200.
+
+## Sample buildings
+
+Both files are fictional, written in the canonical form of `serializeScene` (2-space indentation, canonical key order), `"format": "echocore-scene"`, `"version": 1`. Every wall and emitter below is listed with its id. Headings are radians (`-1.5707963267948966` is north, `0` is east).
+
+### Clinic lobby (`clinic-lobby.echocore.json`)
+
+`meta`: `{ "name": "Clinic lobby", "source": "Fictional floor plan drawn for SonarSight" }`. Bounds 24 m x 18 m.
+
+```text
+ x: 0         5         9  12  15  17       24
+ y=0  +---------+-----------------+---------+
+      | Rest-   |                 |  Consul-|
+      | rooms   |                 |  ting   |
+  3.5 |         .                 |  rooms  |
+  5   +---------+   [ desk  ]     |         |
+  6             :   [ 9..15 ]     |         |
+  7             :                 .         |
+  9   :  start ^      []    []    .  door   |
+ 10   :  (4.5,9)  pillars         .         |
+ 13   : waiting                   |  rail   |
+ 14   :  area                     | ------- |
+ 15.5 :                           | stairs  |
+ 18   +------------ main entrance-+---------+
+```
+
+| Wall id | a | b | Note |
+| --- | --- | --- | --- |
+| `w-north` | (0, 0) | (24, 0) | perimeter |
+| `w-east` | (24, 0) | (24, 18) | perimeter |
+| `w-south` | (24, 18) | (0, 18) | perimeter (the entrance is a glass door, modeled as wall) |
+| `w-west` | (0, 18) | (0, 0) | perimeter |
+| `w-rest-east` | (5, 0) | (5, 3.5) | restroom wall; door gap from y 3.5 to 5 |
+| `w-rest-south` | (0, 5) | (5, 5) | restroom wall |
+| `w-desk-n` | (9, 5) | (15, 5) | reception desk |
+| `w-desk-e` | (15, 5) | (15, 6) | reception desk |
+| `w-desk-s` | (15, 6) | (9, 6) | reception desk |
+| `w-desk-w` | (9, 6) | (9, 5) | reception desk |
+| `w-corr-north` | (17, 0) | (17, 7) | corridor wall; doorway from y 7 to 10 |
+| `w-corr-south` | (17, 10) | (17, 18) | corridor wall |
+| `w-rail` | (19.5, 14) | (22.5, 14) | railing north of the stairs |
+| `w-pillar1-n` | (8.2, 9.2) | (8.8, 9.2) | pillar |
+| `w-pillar1-e` | (8.8, 9.2) | (8.8, 9.8) | pillar |
+| `w-pillar1-s` | (8.8, 9.8) | (8.2, 9.8) | pillar |
+| `w-pillar1-w` | (8.2, 9.8) | (8.2, 9.2) | pillar |
+| `w-pillar2-n` | (15.2, 9.2) | (15.8, 9.2) | pillar |
+| `w-pillar2-e` | (15.8, 9.2) | (15.8, 9.8) | pillar |
+| `w-pillar2-s` | (15.8, 9.8) | (15.2, 9.8) | pillar |
+| `w-pillar2-w` | (15.2, 9.8) | (15.2, 9.2) | pillar |
+
+| Emitter id | Position | Tags |
+| --- | --- | --- |
+| `exit-main` | (12, 17.5) | `exit`, `label:Main entrance` |
+| `stairs` | (21, 15.5) | `hazard`, `label:Stairs down` |
+| `reception` | (12, 6.6) | `label:Reception desk` |
+| `waiting` | (3, 13) | `label:Waiting area` |
+| `restrooms` | (2.5, 2.5) | `label:Restrooms` |
+| `consulting` | (20.5, 4) | `label:Consulting rooms` |
+
+Start: position (4.5, 9), heading north. The main entrance is behind on the right (bearing about 139 degrees) with a clear line, so the blind-test task needs turning; the stairs are heard through the corridor wall.
+
+### Subway concourse (`subway-concourse.echocore.json`)
+
+`meta`: `{ "name": "Subway concourse", "source": "Fictional floor plan drawn for SonarSight" }`. Bounds 40 m x 20 m. The west half is the unpaid area with both exits and the ticket machines; a line of ticket gates at x = 20 has three 2 m gaps; the east half holds two escalator wells (open on their west side) and an open stairwell.
+
+```text
+ x: 0  3    10  14     20     25 28 30        38 40
+ y=0 +--A----[tkt]------+--------------------------+
+ 2.5 |                  |          +-------------+  |
+ 4   |                  |          | esc 1 <     |  |
+ 5.5 |                  |          +-------------+  |
+ 6   |                  :  gap                      |
+ 8   |                  |                           |
+ 9   |                  :  gap   +----+             |
+10   |    start >       :        | st |  stairwell  |
+11   |                  |        +----+             |
+12   |                  :  gap                      |
+14   |                  |          +-------------+  |
+16   |                  |          | esc 2 <     |  |
+17.5 |                  |          +-------------+  |
+20   +--B------[help]---+--------------------------+
+```
+
+| Wall id | a | b | Note |
+| --- | --- | --- | --- |
+| `w-north` | (0, 0) | (40, 0) | perimeter |
+| `w-east` | (40, 0) | (40, 20) | perimeter |
+| `w-south` | (40, 20) | (0, 20) | perimeter |
+| `w-west` | (0, 20) | (0, 0) | perimeter |
+| `w-gate-1` | (20, 0) | (20, 6) | gate line; gap from y 6 to 8 |
+| `w-gate-2` | (20, 8) | (20, 9) | gap from y 9 to 11 |
+| `w-gate-3` | (20, 11) | (20, 12) | gap from y 12 to 14 |
+| `w-gate-4` | (20, 14) | (20, 20) | gate line |
+| `w-esc1-n` | (30, 2.5) | (38, 2.5) | escalator 1 well |
+| `w-esc1-e` | (38, 2.5) | (38, 5.5) | escalator 1 well |
+| `w-esc1-s` | (38, 5.5) | (30, 5.5) | escalator 1 well |
+| `w-esc2-n` | (30, 14.5) | (38, 14.5) | escalator 2 well |
+| `w-esc2-e` | (38, 14.5) | (38, 17.5) | escalator 2 well |
+| `w-esc2-s` | (38, 17.5) | (30, 17.5) | escalator 2 well |
+| `w-stair-n` | (25, 9) | (28, 9) | stairwell, open on the west |
+| `w-stair-e` | (28, 9) | (28, 11) | stairwell |
+| `w-stair-s` | (28, 11) | (25, 11) | stairwell |
+| `w-tickets-w` | (10, 0) | (10, 1) | ticket machine block |
+| `w-tickets-s` | (10, 1) | (14, 1) | ticket machine block |
+| `w-tickets-e` | (14, 1) | (14, 0) | ticket machine block |
+
+| Emitter id | Position | Tags |
+| --- | --- | --- |
+| `exit-a` | (3, 0.5) | `exit`, `label:Exit A` |
+| `exit-b` | (3, 19.5) | `exit`, `label:Exit B` |
+| `escalator-1` | (31, 4) | `escalator`, `label:Escalator to platform 1` |
+| `escalator-2` | (31, 16) | `escalator`, `label:Escalator to platform 2` |
+| `stairwell` | (25.5, 10) | `hazard`, `label:Open stairwell` |
+| `tickets` | (12, 1.5) | `label:Ticket machines` |
+| `gates` | (19.5, 10) | `label:Ticket gates` |
+| `help-point` | (12, 18.5) | `label:Help point` |
+
+Start: position (9, 10), heading east (`0`). Exit A is behind on the left and Exit B behind on the right, which shows left/right separation in the demo; all five beacons are within 30 m and in line of sight through the gate gaps.
+
+## Import pipeline
+
+```text
+file chosen or dropped
+  -> sizeProblem(name, file.size)            refuse before reading when > 5,242,880 bytes
+  -> text = await file.text()
+  -> importSceneText(current, name, text, serial)
+       JSON.parse (try/catch)                 refuse with the parser's message, cleaned to 160 chars
+       parseScene(value)                      refuse with up to 10 problem lines + "and N more problems"
+       createBuilding(scene, baseName, serial)
+  -> ok: load the building (R3.4)    failed: keep everything, show problems, announce assertively
+```
+
+```ts
+type ImportOutcome =
+  | { readonly ok: true; readonly building: Building; readonly fileName: string }
+  | { readonly ok: false; readonly building: Building; readonly fileName: string; readonly problems: readonly string[] };
+
+function sizeProblem(fileName: string, byteLength: number): string | null;
+function parseBuildingText(text: string, fallbackName: string, serial: number):
+  { readonly ok: true; readonly building: Building } | { readonly ok: false; readonly problems: readonly string[] };
+function importSceneText(current: Building, fileName: string, text: string, serial: number): ImportOutcome;
+function failedImport(current: Building, fileName: string, problems: readonly string[]): ImportOutcome;
+```
+
+- A failed outcome's `building` is `current` itself (the same object), so the caller has nothing to roll back (Property 5).
+- `baseName` is the cleaned file name with a trailing `.echocore.json` or `.json` removed (case-insensitive).
+- Messages (all cleaned text):
+  - Size: `<file> is <size> MB. SonarSight opens scene files up to 5 MB.` (size with one decimal).
+  - Empty text: `<file> is empty.`
+  - Not JSON: `<file> is not valid JSON: <detail>.`
+  - Scene errors: one line per error, `<path>: <message>`, with `(file)` for the empty root path; at most `MAX_LISTED_PROBLEMS = 10` lines, then `and <n> more problems.` (`parseScene` returns at most 50).
+  - Summary for the assertive announcement: `Could not open <file>: <n> problem(s). The current building is still loaded.`
+- Drop handling: `dragover` and `drop` call `preventDefault` on the window. Only the first `File` of the drop is used; with more than one, the success or failure announcement ends with `Only the first file was opened.`. A drop with no file is ignored.
+- The file input has `accept=".json,application/json"`; the content is validated anyway.
+- The "Import problems" panel is a `<section>` with heading "Import problems", the summary, a `<ul>` of problem lines (each set with `textContent`), and a Dismiss button. It stays until dismissed (Dismiss or Esc) or until the next successful load.
+- Sample buildings use `parseBuildingText` with their own name; a failure there is a build bug, caught by the sample tests, and at runtime is announced assertively as `The sample building could not be loaded.` with the previous building kept.
+
+## Movement and turning
+
+Constants (`config.ts`): `STEP_METERS = 0.5`, `BODY_RADIUS_METERS = 0.25`, `TURN_STEP_RADIANS = PI / 12`, `TURN_STEPS_PER_CIRCLE = 24`, `SHIFT_TURN_STEPS = 6`, `STEP_REPEAT_SECONDS = 0.25`, `TURN_REPEAT_SECONDS = 0.15`.
+
+```ts
+type StepOutcome = 'moved' | 'wall' | 'edge';
+function step(explorer: Explorer, direction: 1 | -1): { readonly explorer: Explorer; readonly outcome: StepOutcome; readonly target: Vec2 };
+function turn(explorer: Explorer, steps: number): Explorer; // steps is an integer, typically -6, -1, 1, 6
+```
+
+`step`:
+
+1. `h = headingOf(explorer)`, `p = explorer.position`, `target = { x: p.x + direction * STEP_METERS * cos h, y: p.y + direction * STEP_METERS * sin h }`.
+2. If `target.x < r`, `target.x > width - r`, `target.y < r`, or `target.y > height - r` (with `r = BODY_RADIUS_METERS`), the outcome is `edge`. Bounds are not walls in the core, so this keeps the listener on the plan.
+3. Otherwise `next = slideMove(scene, p, target, r)`. When `next.x === target.x && next.y === target.y`, the outcome is `moved` and the new explorer has `position: target`. Otherwise the outcome is `wall`. A slide along a wall is cancelled on purpose: the user always knows the step was exactly 0.5 m straight ahead or behind, or nothing.
+4. For `wall` and `edge`, the returned explorer is the input object itself.
+
+`turn` returns a new explorer with `headingSteps = ((explorer.headingSteps + steps) % 24 + 24) % 24`. Left is `-1` (counterclockwise on screen, toward negative bearings), Right is `+1`, and Shift multiplies by 6.
+
+Key repeat: `acceptRepeat(lastAcceptedSeconds, nowSeconds, minIntervalSeconds, repeat)` returns `true` for a press that is not an auto-repeat, and for an auto-repeat only when `nowSeconds - lastAcceptedSeconds >= minIntervalSeconds`. Holding Up walks at 2 m/s at most.
+
+After every accepted step or turn, the frame that follows calls `engine.setListener(listener)` and `sonar.setView(listener)` with the same object (R6.9). A cancelled step does not change the listener; it plays the bump (see "Sound design") from `target`, sets the bump flash (see "Visual design"), and submits the blocked announcement:
+
+| Outcome | Direction | Announcement |
+| --- | --- | --- |
+| `wall` | forward | `Wall ahead, step blocked.` |
+| `wall` | back | `Wall behind, step blocked.` |
+| `edge` | forward | `Edge of the plan ahead, step blocked.` |
+| `edge` | back | `Edge of the plan behind, step blocked.` |
+
+A turn submits `Facing <formatHeading(heading)>.` (for example `Facing North-east, 45 degrees.`). Moving or turning cancels a sweep's remaining sectors (R8.3).
+
+## Ping and sweep
+
+Constants: `SONAR_RANGE_METERS = 20`, `PING_SPREAD_RADIANS = PI / 2`, `PING_RAY_COUNT = 91`, `PING_AUDIO_RAY_STRIDE = 15`, `SWEEP_SECTORS = 16`, `SWEEP_SECTOR_RADIANS = 2 * PI / 16`, `SWEEP_SECTOR_RAYS = 23`, `SWEEP_LEAD_SECONDS = 0.2`, `SWEEP_SPACING_SECONDS = 0.125`, `SONAR_TAIL_SECONDS = 0.15`, `PULSE_SPEED = 1 / ECHO_TUNING.delayPerMeter` (about 33.3 m/s).
+
+```ts
+interface SoundRequest { readonly sound: SoundId; readonly variant: number; readonly position: Vec2; readonly cue: SpatialCue }
+interface Reveal { readonly landmarkIndex: number; readonly startOffsetSeconds: number; readonly distance: number }
+interface PingPlan {
+  readonly probe: ProbeResult;
+  readonly sounds: readonly SoundRequest[];   // the ping sound, then one echo per audio-ray hit
+  readonly reveals: readonly Reveal[];
+  readonly endsAfterSeconds: number;          // relative to the key press
+}
+interface SweepSector {
+  readonly index: number;                     // 0 .. 15
+  readonly bearing: number;                   // relative, radians, normalizeAngle(index * SWEEP_SECTOR_RADIANS)
+  readonly startOffsetSeconds: number;        // SWEEP_LEAD_SECONDS + index * SWEEP_SPACING_SECONDS
+  readonly probe: ProbeResult;
+  readonly echo: SoundRequest | null;         // null when the center ray hits nothing
+}
+interface SweepPlan {
+  readonly start: SoundRequest;
+  readonly sectors: readonly SweepSector[];   // in index order
+  readonly reveals: readonly Reveal[];
+  readonly endsAfterSeconds: number;
+}
+function planPing(building: Building, listener: Listener, picker: VariantPicker): PingPlan;
+function planSweep(building: Building, listener: Listener, picker: VariantPicker): SweepPlan;
+function clockwiseOffset(bearing: number): number; // bearing >= 0 ? bearing : bearing + 2 * PI, in [0, 2 * PI)
+```
+
+### Ping
+
+- One probe: `probe(scene, listener.position, { rayCount: 91, maxDistance: 20, maxBounces: 0, fan: { heading: listener.heading, spread: PI / 2 } })`. Rays are about 1 degree apart, enough for continuous wall outlines.
+- Audio rays are `rays[0], rays[15], ..., rays[90]`: 7 rays at -45, -30, -15, 0, 15, 30, 45 degrees. They are a subset of the drawn rays, so every echo has a drawn hit.
+- For each audio ray with a hit: `echoSound(listener, hit.point, picker)` (see "Sound design"), using `spatialize(listener, hit.point, 0, ECHO_TUNING)` and keeping its `delaySeconds`. Echoes are never occluded: the hit is the first wall on the ray.
+- The adapter calls `sonar.pulse(plan.probe)` and plays all sounds in the same frame. With the default pulse speed, a hit at distance `d` lights up after `d * 0.03` s, the same moment its echo starts.
+- `endsAfterSeconds = max(echo delays, 0) + SONAR_TAIL_SECONDS`, at most `0.6 + 0.15 = 0.75` s.
+- Voices: 1 ping sound plus at most 7 echoes, with at most 6 beacon loops, is 14 of the 16 voices.
+
+### Sweep
+
+- Sector `j` (0 to 15) is centered on relative bearing `j * 22.5` degrees. Its probe is `probe(scene, listener.position, { rayCount: 23, maxDistance: 20, maxBounces: 0, fan: { heading: normalizeAngle(listener.heading + bearing_j), spread: 2 * PI / 16 } })`, and its echo comes from the center ray `rays[11]`.
+- All 16 probes are computed when Enter is pressed, from the listener at that moment.
+- The sweep start sound plays at once. Sector `j` starts at `t0 + 0.2 + j * 0.125` s, so the sweep takes 2.075 s and `endsAfterSeconds = 0.2 + 15 * 0.125 + 0.15 = 2.225`.
+- Echo timing: a sweep echo has `delaySeconds = 0` in the plan, so distance is carried by pitch and level only. Adding the distance delay could reorder sectors (a near hit in sector `j + 1` could sound before a far hit in sector `j`), which would break "clockwise from the front".
+- Scheduling: each frame, every sector whose start time is within 0.05 s is handed over once: `sonar.pulse(sector.probe)` and, when it has an echo, `engine.playOneShot(buffer, position, { ...cue, delaySeconds: max(0, start - now) })`. At most two sweep echoes wait in the engine at any time, so the voice pool never steals a pending echo.
+- Visual timing: a sector's hits light up `d / PULSE_SPEED` after its echo (at most 0.6 s at 20 m). This lag is accepted: the order of sectors on screen equals the order of echoes, and farther walls still light up later, as in a ping.
+- A move, a turn, or a building load drops every sector that has not started and ends the ducking snapshot at that moment.
+
+### Busy rule and ducking
+
+A ping or sweep in progress (until `t0 + endsAfterSeconds`) makes the app ignore Space and Enter (R7.4, R8.4). Its interval is also the ducking snapshot for the beacon bus (see "Sound design").
+
+## Reveals and markers
+
+A landmark is revealed by a ping or a sweep when:
+
+- its distance `d` from the listener is at most `SONAR_RANGE_METERS`,
+- for a ping, `|relativeBearing(listener, position)| <= PI / 4`; for a sweep, always, in the sector `j = floor((clockwiseOffset(bearing) + PI / 16) / (PI / 8)) mod 16`,
+- and `wallsBetween(scene, listener.position, position) === 0`.
+
+The plan records `Reveal { landmarkIndex, startOffsetSeconds, distance }` (`0` for a ping, the sector's offset for a sweep). The overlay computes `revealAt = revealTime(t0 + startOffsetSeconds, distance, PULSE_SPEED)` and draws the marker with alpha `max(hitOpacity(now, revealAt, 0.3, fade), remembered ? 0.35 : 0)`, where `fade` is 1.2 s, or 0.6 s under reduced motion (the renderer's own rule), and `remembered` becomes true once `now >= revealAt`. Remembered markers are cleared when a building loads.
+
+Landmarks are not revealed through walls. An occluded beacon is still heard, and its direction shows as an edge cue (see "Visual design").
+
+## Beacons
+
+Constants: `BEACON_BUDGET = 6`, `BEACON_RANGE_METERS = 30`, `BEACON_RELEASE_SECONDS = 0.3`.
+
+```ts
+function loopId(building: Building, landmark: Landmark): string;   // `${building.serial}:${landmark.emitterId}`
+function selectBeacons(building: Building, listener: Listener, enabled: boolean): readonly string[];
+
+type BeaconPhase = { readonly phase: 'playing' } | { readonly phase: 'releasing'; readonly stopAtSeconds: number };
+interface BeaconDriver { readonly held: ReadonlyMap<string, BeaconPhase> }
+type BeaconAction =
+  | { readonly type: 'start'; readonly id: string }
+  | { readonly type: 'resume'; readonly id: string }
+  | { readonly type: 'release'; readonly id: string }
+  | { readonly type: 'stop'; readonly id: string };
+
+function createBeaconDriver(): BeaconDriver;
+function updateBeacons(driver: BeaconDriver, nowSeconds: number, desired: readonly string[]): { readonly driver: BeaconDriver; readonly actions: readonly BeaconAction[] };
+function forgetBeacon(driver: BeaconDriver, id: string): BeaconDriver;
+function beaconCue(building: Building, landmark: Landmark, listener: Listener, duck: number): { readonly position: Vec2; readonly cue: SpatialCue };
+```
+
+`selectBeacons`: when `enabled` is false, `[]`. Otherwise the landmarks with a kind whose Euclidean distance from the listener is at most 30 m, sorted by distance and then by `index`, cut to the first 6, as loop ids. Loop ids include the building serial, so a new building's `exit-main` never resumes the old building's fading loop.
+
+`updateBeacons`, in this order:
+
+1. Every held id in phase `releasing` with `stopAtSeconds <= now`: action `stop`, removed.
+2. Every held id in phase `playing` that is not desired: action `release`, phase `releasing` with `stopAtSeconds = now + 0.3`.
+3. Every held id in phase `releasing` that is desired again: action `resume`, phase `playing`.
+4. Every desired id that is not held, in desired order, while the number of held ids (playing and releasing) is below 6: action `start`, phase `playing`. The others wait for a later frame.
+
+The driver enforces the budget on its own, whatever list it is given (Property 7).
+
+The adapter applies actions:
+
+- `start`: `engine.startLoop(id, loopBuffer(kind), position, { ...cue, gain: 0 })`, then `engine.updateLoop(id, position, cue)` with the target cue in the same frame, and the `beaconEnter` sound at the beacon. When `startLoop` returns `false`, the adapter calls `forgetBeacon` so the id is retried next frame.
+- `release`: `engine.updateLoop(id, position, { ...cue, gain: 0 })` and the `beaconExit` sound at the beacon.
+- `stop`: `engine.stopLoop(id)`.
+- Every frame, every `playing` id gets `engine.updateLoop(id, position, beaconCue(...).cue)`.
+
+`beaconCue`: `s = spatialize(listener, position, wallsBetween(scene, listener.position, position), BEACON_TUNING)`; `cue = { ...s, gain: composeGain(s.gain, LEVEL[kind loop], BUS.beacon, duck) }`. `BEACON_TUNING` fixes the pitch at 1, so the loop stays in key.
+
+M toggles `beaconsOn` (default on, and on again after every building load). Turning beacons off releases every loop through the same driver, so each one plays its exit sound and fades.
+
+## Words and "where am I"
+
+```ts
+type BearingWord = 'ahead' | 'ahead left' | 'ahead right' | 'left' | 'right' | 'behind left' | 'behind right' | 'behind';
+function describeBearing(bearing: number): BearingWord;     // radians; RangeError when not finite
+function formatDistance(meters: number): string;           // RangeError when not finite or negative
+function compassName(heading: number): string;             // one of 8 names
+function compassDegrees(heading: number): number;          // integer in [0, 360)
+function formatHeading(heading: number): string;           // "North-east, 45 degrees"
+function formatPosition(p: Vec2): string;                  // "12.0, 8.5"
+function occlusionWords(walls: number): string;            // "", "through a wall", "through 3 walls"
+```
+
+`describeBearing(b)`, with `a = |b|`:
+
+| Condition | Word |
+| --- | --- |
+| `a <= PI / 12` (15 degrees) | `ahead` |
+| `a >= 11 * PI / 12` (165 degrees) | `behind` |
+| `a < 3 * PI / 8` (67.5 degrees) | `ahead <side>` |
+| `a <= 5 * PI / 8` (112.5 degrees) | `<side>` |
+| otherwise | `behind <side>` |
+
+`<side>` is `right` when `b > 0` and `left` when `b < 0`. The ahead band matches the 15-degree turn: any landmark can be brought into "ahead" by turning, because with 15-degree turns the remaining bearing is at most 7.5 degrees. Outside the ahead and behind bands, `b` is in `(-PI, 0)` or `(0, PI)`, where the core pan `sin b` has the same sign (Property 1).
+
+`formatDistance(d)`: `d < 1` gives `less than 1 meter`; `d < 20` gives `n = Math.round(d)` as `1 meter` or `<n> meters`; otherwise `about <5 * Math.round(d / 5)> meters`.
+
+`compassName(h)`: `c = normalizeAngle(h + PI / 2)`; index `((Math.round(c / (PI / 4)) % 8) + 8) % 8` into `North, North-east, East, South-east, South, South-west, West, North-west`. `compassDegrees(h)`: `Math.round(deg(c >= 0 ? c : c + 2 * PI)) % 360`. The panel shows `North-east 045°`; announcements use `North-east, 45 degrees`.
+
+`nearestLandmarks(building, listener, count = 3)`: landmarks sorted by Euclidean distance, then by `index`; take `count`; when none of them is an exit and the building has one, replace the last with the nearest exit; sort the result by distance, then `index`.
+
+`whereAmI(building, listener)` returns one string:
+
+```text
+Facing <formatHeading(heading)>. <wall ahead> <landmark phrase> <landmark phrase> <landmark phrase>
+```
+
+- Wall ahead: `probe(scene, listener.position, { rayCount: 1, maxDistance: 20, fan: { heading, spread: 0.01 } })`; with a hit, `Wall ahead, <formatDistance(d)>.`; without, `No wall ahead within 20 meters.`
+- Landmark phrase: `<name>, <formatDistance(d)>, <describeBearing(b)>` plus `, <occlusionWords(w)>` when `w = wallsBetween(...) > 0`, then `.`. The bearing comes from `spatialize(listener, position, w).bearing`, the same value whose pan the audio uses.
+- A building without landmarks gives `No landmarks in this building.` in place of the phrases.
+
+Expected results at the sample starts (example tests):
+
+- Clinic lobby: `Facing North, 0 degrees. Wall ahead, 4 meters. Waiting area, 4 meters, behind left. Restrooms, 7 meters, ahead left, through a wall. Main entrance, 11 meters, behind right.`
+- Subway concourse: `Facing East, 90 degrees. Wall ahead, 19 meters. Ticket machines, 9 meters, left. Help point, 9 meters, right. Exit A, 11 meters, behind left.`
+
+## Announcements
+
+Two visually hidden live regions sit at the end of `<body>`: `<div role="status" aria-live="polite" aria-atomic="true">` and `<div role="alert" aria-live="assertive" aria-atomic="true">`. They are outside the blackout overlay, so blackout never hides them.
+
+```ts
+type Priority = 'polite' | 'assertive';
+interface Announcement { readonly text: string; readonly priority: Priority; readonly atSeconds: number }
+interface ThrottleState {
+  readonly channels: Readonly<Record<Priority, { readonly lastEmitSeconds: number | null; readonly pending: string | null }>>;
+}
+function createThrottle(): ThrottleState;
+function submit(state: ThrottleState, nowSeconds: number, text: string, priority: Priority): { readonly state: ThrottleState; readonly emitted: readonly Announcement[] };
+function tick(state: ThrottleState, nowSeconds: number): { readonly state: ThrottleState; readonly emitted: readonly Announcement[] };
+```
+
+Constants: `POLITE_INTERVAL_SECONDS = 0.8`, `ASSERTIVE_INTERVAL_SECONDS = 1.0`.
+
+- Each priority is a separate channel with its own interval. Assertive messages never wait for polite ones.
+- `submit` sets the channel's `pending` to `text` (replacing an older pending text: latest wins), then runs the channel's emit rule.
+- Emit rule: when `pending` is not `null` and (`lastEmitSeconds` is `null` or `now - lastEmitSeconds >= interval`), emit `pending` at `now`, set `lastEmitSeconds = now`, and clear `pending`.
+- `tick` runs the emit rule on both channels. The frame loop calls it every frame.
+- The adapter writes an emitted text to its region. To make a screen reader repeat identical text (R11.5), it first sets the region's `textContent` to `""` and sets the text in the next animation frame.
+- The side panel's "Last" line is set at `submit` time, so it shows the latest message at once (R11.6).
+
+What is announced:
+
+| Event | Priority | Text |
+| --- | --- | --- |
+| Building loaded | polite | `<name> loaded. Facing <heading>. <n> landmarks, <b> beacons. Press W for where am I, or question mark for help.` (with `plural`) |
+| Import succeeded | polite | Same, with `<name> loaded from <file>.` as the first sentence |
+| Import failed | assertive | The summary in "Import pipeline" |
+| Audio unavailable | assertive | `Audio could not start in this browser. Visual sonar and announcements still work.` |
+| Sample failed | assertive | `The sample building could not be loaded.` |
+| Turn | polite | `Facing <heading>.` |
+| Cancelled step | polite | The table in "Movement and turning" |
+| W | polite | The `whereAmI` text |
+| B | polite | `Blackout on. Sound and keys still work. Press B to turn it off.` or `Blackout off.` |
+| M | polite | `Beacons on.` or `Beacons off.` |
+| `-`, `=`, `+` | polite | `Volume <n> percent.` |
+
+Accepted steps, pings, and sweep sectors are not announced (R11.7).
+
+## Keyboard
+
+```ts
+type Command =
+  | { readonly type: 'step'; readonly direction: 1 | -1 }
+  | { readonly type: 'turn'; readonly steps: -6 | -1 | 1 | 6 }
+  | { readonly type: 'ping' } | { readonly type: 'sweep' } | { readonly type: 'whereAmI' }
+  | { readonly type: 'blackout' } | { readonly type: 'beacons' } | { readonly type: 'help' }
+  | { readonly type: 'volume'; readonly delta: -0.1 | 0.1 } | { readonly type: 'close' };
+interface KeyInput { readonly key: string; readonly shiftKey: boolean; readonly ctrlKey: boolean; readonly altKey: boolean; readonly metaKey: boolean; readonly repeat: boolean }
+type KeyContext = 'explorer' | 'page' | 'dialog';
+function resolveKey(input: KeyInput, context: KeyContext): Command | null;
+```
+
+`KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel:
+
+| Keys | Scope | Command | Help text |
+| --- | --- | --- | --- |
+| Up arrow | explorer | step forward | Step forward 0.5 meters |
+| Down arrow | explorer | step back | Step back 0.5 meters |
+| Left arrow | explorer | turn -1 | Turn left 15 degrees |
+| Right arrow | explorer | turn +1 | Turn right 15 degrees |
+| Shift + Left or Right arrow | explorer | turn -6 or +6 | Turn 90 degrees |
+| Space | explorer | ping | Ping the space ahead |
+| Enter | explorer | sweep | Sweep all around, clockwise from the front |
+| W | global | whereAmI | Where am I: facing, wall ahead, nearest landmarks |
+| B | global | blackout | Blackout on or off |
+| M | global | beacons | Beacons on or off |
+| ? | global | help | Open this help |
+| Minus | global | volume -0.1 | Volume down |
+| Equals or Plus | global | volume +0.1 | Volume up |
+| Escape | global | close | Close the help or the import problems panel |
+
+Rules:
+
+- `context` is `dialog` while the start notice or the help dialog is open (the adapter checks `dialog.open`); `explorer` when `document.activeElement` is the explorer or `document.body`; otherwise `page`. In `dialog` context `resolveKey` returns `null`; the native `<dialog>` handles Esc and Tab. In `page` context only global keys resolve, so arrows, Space, and Enter keep working on the slider and buttons.
+- Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it. Shift matters only for the arrows.
+- Auto-repeat (`repeat: true`) resolves only for the arrows; the adapter then applies `acceptRepeat` with the step or turn interval. Every other key ignores repeats.
+- The adapter calls `preventDefault` for every resolved command, so Space and the arrows never scroll the page.
+- Tab and Shift+Tab are never handled; the browser moves focus. The help table adds one row for them: "Tab, Shift + Tab: move between controls".
+
+## Help panel content
+
+A modal `<dialog>` titled "SonarSight help", opened with `showModal()`, with a Close button. Focus moves to the dialog heading (`tabindex="-1"`); Esc or Close closes it and focus returns to the element that opened it. It is generated by `helpModel()`:
+
+1. **Keys**: a table built from `KEY_BINDINGS`, plus the Tab row.
+2. **What you hear**:
+   - Echoes come from the wall that returned them. A higher note means a closer wall: the top note means within about 3 meters, the lowest about 19 meters or more. Closer walls also sound louder and answer sooner.
+   - A sweep plays 16 echoes clockwise, starting straight ahead and ending just left of ahead. Silence in a direction means open space for at least 20 meters.
+   - Beacons: exits ring a soft chime, escalators hum low, hazards pulse slowly. A muffled beacon is behind a wall. Sounds behind you are a little duller.
+   - A soft thud means the step was blocked and you did not move. A light tap means you took a step.
+3. **Tips**: If you are not sure whether a sound is ahead or behind, turn 90 degrees and listen again. Use W to check. Headphones work best.
+4. **About**: SonarSight helps you get to know a building's layout before a visit. It is not a navigation aid. The buildings are fictional.
+
+## Screen layout and focus order
+
+```text
++--------------------------------------------------------------------------+
+| SonarSight    Clinic lobby                                    [? Help]   |  header
++-----------------------------------------------------+--------------------+
+|                                                     | Building           |
+|          explorer: sonar canvas + overlay canvas    |   Clinic lobby     |
+|                                                     | Position (m)       |
+|                       ^  listener                   |   4.5, 9.0         |
+|          N                                          | Facing             |
+|                                                     |   North 000°       |
+|                                                     | Beacons            |
+|                                                     |   On               |
+|                                                     | Last               |
+|                                                     |   Waiting area,... |
+|                                                     |--------------------|
+|                                                     | [Clinic lobby]     |
+|                                                     | [Subway concourse] |
+|                                                     | [Import scene file]|
+|                                                     | Volume [=====--] 80|
+|                                                     | (Import problems)  |
++-----------------------------------------------------+--------------------+
+| Up/Down step  Left/Right turn  Space ping  Enter sweep  W where am I  B blackout  M beacons  ? help |
++--------------------------------------------------------------------------+
+```
+
+- CSS grid: header, main (explorer `1fr`, side panel 300 px, or 260 px below 1100 px viewport width), footer key hints. The layout fits from 900 px wide (R14.9).
+- The explorer is a `<div tabindex="0" role="application" aria-label="Building explorer. Arrow keys move and turn, Space pings, Enter sweeps, W tells where you are. Press question mark for help.">` holding the two stacked canvases (`aria-hidden="true"`). Clicking it focuses it.
+- The side panel is a `<dl>` of Building, Position (m), Facing, Beacons, and Last, in monospace for values; it is not focusable. The sample buttons carry `aria-pressed` for the loaded sample.
+- Focus order (DOM order): Help button, explorer, Clinic lobby, Subway concourse, Import scene file, Volume slider, and, when shown, the Import problems Dismiss button. After Start, focus is on the explorer.
+- The file input is visually hidden and not in the tab order; the Import button calls `input.click()`.
+- The start notice is a modal `<dialog>` opened on load with the Start button focused. Its `cancel` event (Esc) is prevented, so Start is the only way on; Tab still cycles within the dialog and to the browser, so it is not a trap.
+
+## Blackout
+
+- The overlay is a `<div aria-hidden="true">` with `position: fixed; inset: 0; background: #000; pointer-events: none;` and a z-index above the page. Native modal dialogs render in the top layer, above it (R13.6).
+- Its only content is the label `Blackout on (B)` at the bottom left, 14 px monospace, `--muted` color on black (above 4.5:1).
+- Blackout covers the side panel and canvases, so they are visually hidden; they stay in the accessibility tree (R13.4). Focus can still move under the overlay; the focus ring is not visible during blackout by design, because the screen is meant to be black. Keyboard use and announcements continue.
+- B plays `toggleOn` or `toggleOff` and announces the state. The state is not persisted.
+
+## Visual design
+
+Tokens (`style.css`):
+
+| Token | Value | Use | Contrast |
+| --- | --- | --- | --- |
+| `--bg` | `#0b0d10` | page and explorer background | |
+| `--surface` | `#14181d` | header, side panel, footer, dialogs | |
+| `--text` | `#e6e8eb` | body text | about 15:1 on `--surface` |
+| `--muted` | `#a3acb6` | labels, hints, marker text | about 7.8:1 on `--surface` |
+| `--accent` | `#00e5ff` | sonar pulses, listener, focus ring, bump flash, beacon markers | about 12:1 on `--bg` |
+| `--border` | `#6b7580` | button and slider boundaries | about 3.8:1 on `--surface`, 4.1:1 on `--bg` |
+
+The ratios are design targets; task 5.3 measures them (manual checklist). The accent is the core renderer's default cyan, so the split screen shows the same sonar in both apps; the difference in style comes from the lab panel, the monospace data, and the absence of Halloween imagery.
+
+- Fonts: `system-ui` for text at 16 px or more; `ui-monospace, "Cascadia Mono", Consolas, monospace` for data values, the footer hints, and canvas labels.
+- Focus: `outline: 2px solid var(--accent); outline-offset: 2px` on every focusable element, including the explorer.
+- Sonar canvas: `createSonarRenderer(canvas, { pixelsPerMeter: 24 * dpr, pulseSpeed: PULSE_SPEED, color: '#00e5ff' })`. The app owns sizing: a `ResizeObserver` sets both canvases' `width` and `height` to `Math.round(clientSize * devicePixelRatio)`; when the device pixel ratio changes, the renderer is disposed and created again with the new `pixelsPerMeter`.
+- Overlay canvas, redrawn each frame (cleared to transparent): revealed landmark markers (beacons as a filled 5 px accent dot with a 1.5 px ring; silent landmarks as a 4 px hollow `--text` circle; the name in 12 px monospace `--muted`, 8 px to the right), the listener as a 12 px accent triangle at the center pointing up, and a 12 px monospace `N` placed 16 px inside the canvas edge toward north (relative bearing `normalizeAngle(-PI / 2 - heading)`). Positions come from `worldToScreen(listener, point, width, height, 24 * dpr)`. A glow uses CSS `filter: drop-shadow` on the overlay canvas.
+- Direction cues (`sonar.setDirectionCues`, every frame): one per playing beacon, `{ bearing: cue.bearing, strength: 0.15 + 0.45 * clamp01(cue.gain / BEACON_TUNING.maxGain), color: '#e6e8eb' }`, and during a bump flash one accent cue at bearing `0` (forward) or `PI` (back) with strength falling linearly from 1 to 0 over 0.4 s.
+- Reduced motion: the renderer omits rings and halves its fade, and the overlay matches the halved fade. Every reveal, marker, edge cue, and bump flash stays, because each one carries information. The app has no decorative motion of its own.
+
+## Sound design
+
+The rules are the shared Celeste-derived ones (variant pools, state forks, enter/loop/exit, snapshots, roundness). The mood is calm and clean: short, round, pitched tones in one key.
+
+### Key and echo pitch
+
+The app key is D major pentatonic: D, E, F#, A, B. `SCALE_SEMITONES` is the set of pentatonic offsets from D5 (587.33 Hz) between -12 and +12: `-12, -10, -8, -5, -3, 0, 2, 4, 7, 9, 12`.
+
+`quantizeToScale(ratio)`: `s = 12 * log2(ratio)`; pick the nearest value of `SCALE_SEMITONES` (the lower one on a tie, and clamp to the ends); return `2 ** (degree / 12)`. It is non-decreasing in `ratio`, so the echo pitch stays monotonic in distance. With `ECHO_TUNING` (pitch 1.5 near, 0.75 at 20 m):
+
+| Wall distance | Echo note |
+| --- | --- |
+| below about 3.4 m | A5 |
+| 3.4 to 8.3 m | F#5 |
+| 8.3 to 11.7 m | E5 |
+| 11.7 to 15.5 m | D5 |
+| 15.5 to 18.8 m | B4 |
+| 18.8 to 20 m | A4 |
+
+### Tunings, buses, levels, snapshot
+
+```ts
+export const ECHO_TUNING = createTuning({ rolloff: 0.5, rearLowpassFactor: 0.1 });
+export const BEACON_TUNING = createTuning({
+  refDistance: 2, rolloff: 0.5, wallLowpassFactor: 0.1, rearLowpassFactor: 0.1, pitchNear: 1, pitchFar: 1,
+});
+export const BUS = { sonar: 1, beacon: 0.6, ui: 0.7 } as const;
+export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const; // -3 dB
+```
+
+- A gentler rolloff (0.5) keeps far echoes and beacons audible; a rear factor of 0.1 makes sources behind clearly duller (20 kHz becomes 2 kHz, and with one wall 300 Hz, the tuning's floor), so "behind" has a timbre (R15.6). Beacons through one wall fall to a 2 kHz cutoff and 0.4 gain. These are starting values for the listening pass (task 6.1).
+- `composeGain(...factors)`: each factor is clamped to `[0, 1]` (`NaN` becomes `0`), and the result is their product, so it is always in `[0, 1]` (R15.5, Property 8).
+- `duckFactor(now, snapshot)` with `snapshot = { startSeconds, endSeconds } | null`: `1` without a snapshot, before `startSeconds`, or after `endSeconds + 0.3`; a linear ramp from 1 to 0.708 over `[startSeconds, startSeconds + 0.08]`; `0.708` until `endSeconds`; a linear ramp back to 1 over `[endSeconds, endSeconds + 0.3]`. The busy rule allows one snapshot at a time. The factor multiplies only beacon loop gains.
+
+### Cues
+
+- `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(LEVEL[sound], BUS[bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
+- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
+- `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL.echo, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
+- `VariantPicker.next(sound)` returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
+
+### Sound table
+
+All sounds are mono, 48 kHz, synthesized at startup (R15.1). Every one-shot has an attack of at least 2 ms and ends at silence; every buffer is normalized so its peak sample is 0.5 (R15.4).
+
+| Sound id | Trigger | Recipe | Variants | Randomization | Position and tuning | Bus | Level |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ping` | Space accepted | Sine glide D6 to A5 over 40 ms, 2 ms attack, exponential decay (time constant 30 ms), 120 ms; seed sets a 2nd harmonic (0 to 15 %) and a 3 ms low-passed noise click (-30 to -24 dB) | 3 | pitch +/-1 %, level 0 to -1.5 dB | head-locked | sonar | 0.35 |
+| `echo` | Each ping audio-ray hit; each sweep sector hit | Bell-like tone on D5: partials 1, 2, 3 at 1, 0.3, 0.1 (each +/-30 % by seed), 3 ms attack, decay constant 45 ms (+/-15 % by seed), 200 ms, 2-pole low-pass at 5 kHz | 4 | pitch: quantized cue pitch x (1 +/- 1 %), level 0 to -1.5 dB | hit point, `ECHO_TUNING`; ping keeps the cue delay, sweep none | sonar | 0.7 |
+| `sweepStart` | Enter accepted | Two soft sines, D5 then A5, 60 ms each, overlapping 20 ms, 5 ms attack | 3 | pitch +/-1 %, level | head-locked | sonar | 0.3 |
+| `step` | Accepted step | Noise burst 50 ms band-passed 300 to 1500 Hz, 2 ms attack, decay constant 15 ms, plus a 90 Hz sine thump of 30 ms at -12 dB | 4 | pitch +/-3 %, level | head-locked | ui | 0.25 |
+| `bump` | Cancelled step | Sine sweep A2 to D2 (110 to 73.4 Hz) over 90 ms, decay constant 60 ms, plus 20 ms of noise low-passed at 600 Hz at -10 dB; body low-pass 1.2 kHz | 3 | pitch +/-3 %, level | the step target, `ECHO_TUNING` with delay 0 (duller when stepping back) | ui | 0.5 |
+| `uiTick` | Help open and close, problems dismissed, volume keys | Sine A6 (1760 Hz), 15 ms, 2 ms attack, decay constant 5 ms; seed sets a soft 2nd partial | 3 | pitch +/-1 %, level | head-locked | ui | 0.2 |
+| `toggleOn` | B or M turns its state on | Two sine blips, A5 then D6, 50 ms each, 70 ms apart | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
+| `toggleOff` | B or M turns its state off | D6 then A5 (a different sound for the other state) | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
+| `whereAmI` | W | Dyad D5 + F#5, 5 ms attack, decay constant 120 ms, 300 ms | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
+| `start` | Start activated | Arpeggio D5, F#5, A5 at 0, 80, 160 ms, each with decay constant 150 ms, 500 ms | 1 (plays once) | none | head-locked | ui | 0.25 |
+| `error` | Import failed | B4 then F#4, 120 ms each, 10 ms attack | 1 (rare) | none | head-locked | ui | 0.3 |
+| `beaconEnter` | A beacon loop starts | Rising bell pair D5 to A5, 30 ms attack (the fade-in chime), 250 ms; transposed by kind: exit x1, escalator x0.5, hazard x0.75 | 3 | pitch +/-1 %, level | beacon, `BEACON_TUNING` with its walls | beacon | 0.4 |
+| `beaconExit` | A beacon loop is released | Falling bell pair A5 to D5, 250 ms, same transposition | 3 | pitch +/-1 %, level | beacon, `BEACON_TUNING` with its walls | beacon | 0.35 |
+| `loopExit` | Exit beacon playing | Soft chime: bell tones D6 at 0 s and A5 at 1.2 s in a 2.4 s loop, partials 1, 2, 3 at 1, 0.25, 0.08, decay constant 0.35 s | 1 | none | beacon, `BEACON_TUNING` | beacon | 0.5 |
+| `loopEscalator` | Escalator beacon playing | Low hum: sines at 73.5, 110.25, and 147 Hz (1, 0.5, 0.3) with a 0.5 Hz amplitude wobble of 30 %, plus noise low-passed at 400 Hz at -18 dB; 4.0 s loop | 1 | none | beacon, `BEACON_TUNING` | beacon | 0.6 |
+| `loopHazard` | Hazard beacon playing | Slow pulse: sines at 220 and 330 Hz (1, 0.4) under raised-cosine pulses of 0.35 s at 0 s and 1.0 s in a 2.0 s loop | 1 | none | beacon, `BEACON_TUNING` | beacon | 0.45 |
+
+Notes:
+
+- **Variants** are different synthesis seeds (partial weights, decay, noise), never one buffer at different pitches (shared rule 1). Pitched sounds use +/-1 % pitch offsets instead of the shared default of +/-3 %, so they stay in key; unpitched sounds (step, bump) use +/-3 %. Loops, the start chime, and the error sound are not frequent and have one variant.
+- **State forks**: on and off are different sounds; a cancelled step is a bump, not a quiet step. No sound in Mode B needs a state layer on top of a base sound.
+- **Enter, loop, exit**: each beacon has `beaconEnter`, its kind's loop, and `beaconExit`, with the loop faded in and out by the adapter (see "Beacons").
+- **Snapshot**: during a ping or sweep, the beacon bus ducks by 3 dB (80 ms in, 300 ms out) so echoes stay clear.
+- **Seamless loops**: sustained partials use frequencies with a whole number of cycles per loop (73.5 x 4 = 294, 110.25 x 4 = 441, 147 x 4 = 588, 220 x 2 = 440, 330 x 2 = 660); decaying strikes are rendered over two loop lengths and the second length is kept, so their tails wrap; noise gets a 50 ms crossfade from its end into its start.
+- **Seeds**: `hashSeed(soundId) + variantIndex` feeds `createRng` for synthesis noise and parameter jitter, so every load renders the same buffers.
+- **Hearing safety**: buffer peaks are 0.5, levels are at most 0.7, buses at most 1, the master gain at most 1, and the core limiter follows. The first sound after Start is the quiet start chime.
+
+### Synthesis adapter
+
+`synth/recipes.ts` holds each recipe as data (oscillator frequencies and glides, partial amplitudes, envelope times, filter settings, noise settings, loop length, variant count, randomization). `synth/render.ts` renders each `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` using oscillator, buffer-source (seeded noise), biquad filter, and gain nodes with scheduled envelopes, then scales the result to a peak of 0.5. Rendering starts when the page loads, while the start notice is shown (an `OfflineAudioContext` needs no user gesture). If Start is pressed before rendering finishes, the Start handler creates the engine at once (inside the gesture) and waits for the sound bank before continuing.
+
+## Volume and settings
+
+- `VOLUME_KEY = 'sonar-sight.volume'`. `parseStoredVolume(raw: string | null): number` returns `Number(raw)` rounded to the nearest 0.05 when it is a finite number in `[0, 1]`, and `0.8` otherwise. Reading and writing `localStorage` is wrapped in `try`/`catch`; when storage is unavailable, the app uses 0.8 and does not persist.
+- The slider is `<input type="range" min="0" max="100" step="5">` labeled "Volume", with `aria-valuetext="<n> percent"`. On `input` it stores the value and, when the engine exists, calls `engine.setMasterGain(value / 100)` (the engine ramps, so dragging does not click).
+- `stepVolume(current, delta)` returns `clamp01(Math.round((current + delta) * 20) / 20)`. The `-`, `=`, and `+` keys use it, move the slider, store the value, call `setMasterGain`, play `uiTick`, and announce `Volume <n> percent.`
+- `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound on.
+
+## Startup, frame loop, and teardown
+
+1. On load: render the shell, open the start notice, start rendering the sound bank.
+2. Start (click or key on the button): create the engine in the handler (on failure, announce "audio unavailable" and continue silently); close the notice; await the sound bank (a failed render is treated as audio unavailable); load the Clinic lobby; create the sonar renderer; start the renderer and the frame loop; focus the explorer; play `start`; announce the building.
+3. If `engine.context.state` is still `suspended` after Start, the next handled key calls `engine.resume()`.
+4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand over due sweep sectors; `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
+5. Building load: cancel the sweep, release every loop through the driver (with `desired = []` for the old serial, then the new building's list next frame), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
+6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`.
+
+## Error handling
+
+| Situation | Behavior |
+| --- | --- |
+| Imported file too large, empty, not JSON, or not a valid scene | Refused as in "Import pipeline"; the current building stays; assertive summary; problems panel; `error` sound |
+| `createAudioEngine` throws, or the sound bank fails to render | Assertive "audio unavailable"; the app runs without sound (audio adapter calls become no-ops) |
+| Context stays suspended | The next handled key calls `resume()` |
+| `startLoop` returns `false` | `forgetBeacon`; retried next frame |
+| `playOneShot` returns `false` | Ignored; with at most 6 loops it cannot happen |
+| Engine or renderer `RangeError` | Not caught. It is a programmer error that Property 8 and the example tests guard against, and it should surface in the console during development |
+| `localStorage` throws | Defaults, no persistence, no message |
+| Sample building fails to parse | Assertive `The sample building could not be loaded.`; the previous building stays (prevented by the sample tests) |
+| Device pixel ratio changes | Canvases resized; renderer recreated |
+
+## Correctness properties
+
+Each property gets exactly one property test, tagged `// sonar-sight Property N: <name>`, with the fast-check default of 100 runs. The app writes its own generators in `test/arbitraries.ts`; it does not import the core's test files.
+
+### Shared generator rules
+
+- Scenes: bounds width and height in `[2, 200]` m; up to 20 walls with endpoints inside the bounds and length at least 0.001 m; up to 40 emitters inside the bounds with tags drawn from `exit`, `escalator`, `hazard`, unknown tags (`door`, `Exit`, `exits`, `beacon`), and `label:` tags with arbitrary text (including control and bidirectional characters, and empty text). Every generated scene passes `parseScene` (the generator builds it through `parseScene(JSON.parse(JSON.stringify(candidate)))` and keeps only `ok` results). Buildings come from `createBuilding`.
+- Listeners: position inside the bounds; heading a normalized angle in `(-PI, PI]`, mixed with exact values `0`, `PI`, `PI / 2`, `-PI / 2`.
+- Times: non-decreasing sequences in seconds with gaps from `0` (bursts) to 3 s.
+- No `fc.pre` unless a property says so, with its tolerance stated.
+
+### Property 1: bearing words agree with the pan
+
+For every listener and every point placed at distance `d` in `[1e-3, 500]` m and generated bearing `beta` from the listener (`point = position + d * (cos(heading + beta), sin(heading + beta))`), with `beta` drawn uniformly from `(-PI, PI]` and also from the band edges `0, +/-PI/12, +/-3PI/8, +/-5PI/8, +/-11PI/12, PI` plus or minus `1e-12`: let `cue = spatialize(listener, point, 0)` and `w = describeBearing(cue.bearing)`. Then a word containing `left` implies `cue.pan < 0`; a word containing `right` implies `cue.pan > 0`; `w === 'ahead'` exactly when `|cue.bearing| <= PI / 12`; and `w === 'behind'` exactly when `|cue.bearing| >= 11 * PI / 12`. The property uses the bearing `spatialize` returns, so no tolerance is needed.
+
+_Requirements: R10.4, R10.5_
+
+### Property 2: the announcement throttle respects its bounds
+
+For every sequence of up to 200 operations at non-decreasing times, each a `submit` (random text from a small pool, so repeats occur, and a random priority) or a `tick`: any two consecutive polite emissions satisfy `t2 - t1 >= 0.8`, and any two consecutive assertive emissions satisfy `t2 - t1 >= 1.0` (exact comparisons, the same arithmetic the module uses); every emitted text is the latest text submitted on its channel before the emission; and after the sequence, a `tick` at `last time + 1.0` leaves no pending text on either channel and emits each channel's latest text if it was not yet emitted. Together with the minimum spacing, this bounds any window of length `W` to at most `floor(W / interval) + 1` emissions per channel.
+
+_Requirements: R11.3, R11.4_
+
+### Property 3: a step moves exactly 0.5 m or not at all
+
+For every scene, explorer (position inside the bounds, `headingSteps` an integer in `[0, 23]`, start heading normalized), and direction `+1` or `-1`, `r = step(explorer, direction)` satisfies:
+
+- when `r.outcome` is `wall` or `edge`, `r.explorer` is the input explorer (`===`), so the position and heading are unchanged;
+- when `r.outcome` is `moved`, `|r.explorer.position - explorer.position|` is within `1e-9` m of `0.5`, the displacement's cross product with the facing vector `(cos h, sin h)` is within `1e-9` of `0`, its dot product has the sign of `direction`, and `r.explorer.headingSteps === explorer.headingSteps`;
+- `r.outcome === 'moved'` exactly when `r.target` lies inside the bounds inset by 0.25 m and `slideMove(scene, explorer.position, r.target, 0.25)` equals `r.target` in both coordinates.
+
+The scene generator for this property also places walls within 1 m of the explorer in half of the cases, so that blocked steps and slides are common.
+
+_Requirements: R6.1, R6.2, R6.3, R6.4, R6.5_
+
+### Property 4: turns stay normalized and compose exactly
+
+For every start heading in `(-PI, PI]` and every sequence of up to 60 turns from `{-6, -1, 1, 6}` applied to `createExplorer(building)`: `headingOf` of the result is in `(-PI, PI]`, `headingSteps` is an integer in `[0, 24)`, and `headingOf(result) === normalizeAngle(start + k * PI / 12)` with `k` the sum of the turns modulo 24 in `[0, 24)`. In addition, applying 24 turns of `+1` (or 4 turns of `+6`) to any explorer in the sequence returns a heading `===` to its heading before those turns.
+
+_Requirements: R6.6, R6.7_
+
+### Property 5: an invalid import never changes the loaded building
+
+For every current building (each sample building, and buildings from the scene generator) and every invalid input, the import reports at least one problem and keeps the current building:
+
+- for every byte length in `[5,242,881, 1e12]`, `sizeProblem` returns a non-empty string, and for every length in `[0, 5,242,880]` it returns `null`;
+- for every text that `JSON.parse` rejects (arbitrary strings, filtered), every JSON text of an arbitrary JSON value that `parseScene` rejects (filtered), and every valid serialized scene with one injected violation (an unknown key, `version` 2, a coordinate outside the bounds, a duplicate wall id), `importSceneText(current, name, text, serial)` has `ok: false`, `problems.length >= 1`, and `building === current`.
+
+For every valid serialized scene, `importSceneText` has `ok: true` and its `building.scene` deep-equals `parseScene(JSON.parse(text))`'s scene.
+
+_Requirements: R4.2, R4.3, R4.4, R4.5_
+
+### Property 6: the sweep runs clockwise from the front
+
+For every scene and listener, `planSweep(building, listener, picker)` has 16 sectors with `sectors[j].index === j`; `clockwiseOffset(sectors[j].bearing)` is strictly increasing in `j`, lies in `[0, 2 * PI)`, and is `0` for `j = 0`; `startOffsetSeconds` is strictly increasing with every gap within `1e-12` s of `0.125`, and `sectors[0].startOffsetSeconds` is `0.2` within `1e-12`; every echo's `cue.delaySeconds` is `0`; and for every sector whose echo comes from a hit at distance at least `1e-3` m, the echo's `cue.bearing` equals the sector bearing within `1e-6` rad (compared modulo `2 * PI`). Hits closer than `1e-3` m are excluded from the last check only, because their bearing is ill-conditioned.
+
+_Requirements: R8.1, R8.2_
+
+### Property 7: the beacon manager never exceeds its budget
+
+For every sequence of up to 100 calls to `updateBeacons` at non-decreasing times (gaps `0` to 1 s), each with a desired list of 0 to 40 distinct ids from a pool of 50 (including lists from `selectBeacons` on generated buildings and listeners, with beacons on or off), occasionally followed by `forgetBeacon` of a started id, a fake engine that applies the actions satisfies after every call: the number of live loops is at most 6; a `start` names an id that is not live; `release`, `resume`, and `stop` name a live id; and every `stop` comes at least 0.3 s after the `release` that began it.
+
+_Requirements: R9.1, R9.4, R9.5_
+
+### Property 8: every gain sent to the engine is in `[0, 1]`
+
+For every scene, listener, picker seed, time, and snapshot, every cue in the sound requests of `planPing`, `planSweep` (start sound and echoes), the step and bump sounds of `step` outcomes, `headLockedSound` for every UI sound id, `directSound` for `beaconEnter` and `beaconExit`, and `beaconCue` for every beacon with `duck = duckFactor(time, snapshot)` passes the engine's cue rule: `gain` is a number in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and greater than `0`, `delaySeconds` is finite and at least `0`, and each of these is finite as a 32-bit float. In addition, `composeGain` of up to 6 arbitrary doubles (including `NaN`, `+/-Infinity`, negatives, and values above 1) is in `[0, 1]` and equals the plain product when every factor is in `[0, 1]`; and `parseStoredVolume` of any string or `null` is in `[0, 1]`. The test is created with the sonar plans (group 3) and extended to beacons and UI sounds (group 4).
+
+_Requirements: R15.5, R15.8, R9.3_
+
+## Example tests
+
+| Module | Cases |
+| --- | --- |
+| `text` | Control characters, U+202E, and U+2066 are removed; whitespace runs collapse; truncation at 26 keeps 25 code units plus `…`; `plural(1, 'landmark')` and `plural(2, ...)` |
+| `tags` | `exit` gives exit; `Exit` and `exits` give no kind; `["escalator", "hazard"]` gives hazard; `["exit", "escalator"]` gives exit; `label:Main entrance` names it; `label:` and `label:   ` are skipped for the next label tag; a label with HTML such as `<img src=x>` stays literal text; no label gives `Exit`, or `info desk` for id `info-desk`, or `Landmark` for id `---` |
+| `building` | No `start` gives the bounds center facing north; `meta.name` wins over the file name; an empty name falls back to `Imported building`; landmarks keep file order and indexes |
+| `import` | A file of 5,242,881 bytes is refused with the size message and 5,242,880 is not; empty text; truncated JSON; `version: 2` gives `version: unsupported version 2; this build reads version 1`; a root error uses `(file)`; 50 errors list 10 lines plus `and 40 more problems.`; a file name with `.echocore.json` and `.JSON` endings gives the right base name |
+| `buildings` (samples) | Both samples parse `ok`; ids, landmark names, kinds, and starts match the design tables; each start is at least 0.25 m from every wall; every landmark has a point within 1.5 m that is reachable from the start with `step` and `turn` along the four axis headings (a breadth-first search on the 0.5 m lattice) |
+| `motion` | A step into a wall 0.4 m ahead is `wall`; a step back from that wall is `moved`; a diagonal step that `slideMove` would slide is `wall`; a step past the inset bounds is `edge`; Shift turns of 6 steps; `headingSteps` wraps from 23 to 0 |
+| `keymap` | Every row of `KEY_BINDINGS` resolves to its command in its scope; arrows resolve only in `explorer`; letters are case-insensitive; Ctrl, Alt, or Meta give `null`; repeats give `null` except arrows; `dialog` gives `null`; `acceptRepeat` at 0.24 s rejects and 0.25 s accepts |
+| `words` | `describeBearing` at `0`, `PI / 12`, just above it, `3 * PI / 8`, `5 * PI / 8`, just above it, `11 * PI / 12`, `PI`, and the negative mirrors; `formatDistance` at 0.4, 0.999, 1, 1.49, 6.2, 19.4, 19.6, 20, 22.4, 23 m; `compassName` and `compassDegrees` for the four axis headings and `-PI / 4` (North-east, 45); `formatPosition` |
+| `where-am-i` | The two expected texts at the sample starts (see "Words and where am I"); the nearest-exit replacement; `through 2 walls`; a building without landmarks; ties broken by file order |
+| `announcer` | A polite message during the interval is emitted by the tick at the interval's end; the latest of three pending texts wins; assertive is emitted at once while polite waits; identical texts are both emitted |
+| `scale` | `quantizeToScale` at 1.5 gives `2 ** (7 / 12)`; at 0.75 gives `2 ** (-5 / 12)`; at 1 gives 1; the distance bands in the table (3.3 m gives A5, 3.5 m gives F#5) |
+| `mixer` | `composeGain(0.5, NaN)` is `0`; `composeGain(2, 0.5)` is `0.5`; `duckFactor` at the start, mid-ramp, hold, mid-recovery, and after |
+| `variants` | Over 1000 picks per pool, no variant repeats back to back and every variant appears; `levelFactor` is in `[10 ** (-1.5 / 20), 1]`; `pitchFactor` is within the pool's percent; the same seed gives the same sequence |
+| `sonar-plan` | A wall 5 m ahead gives 7 echoes, all with the F#5 ratio, the center echo with delay 0.15 s (off-axis rays hit at `5 / cos(theta)`, so later); no walls gives only the ping sound; a landmark 30 degrees off center is revealed and one 50 degrees off is not; a landmark behind a wall is not revealed; `endsAfterSeconds` for a ping and a sweep |
+| `beacons` | The 7th-nearest beacon is not selected; a beacon at 30.5 m is not selected; beacons off gives `[]`; a releasing beacon desired again gives `resume`, not `start`; the full budget defers a start until a release has stopped; loop ids differ between two loads of the same file |
+| `settings` | `parseStoredVolume` of `null`, `""`, `"abc"`, `"-0.1"`, `"1.2"`, `"0.73"` (gives 0.75), `"1"`; `stepVolume(0.95, 0.1)` is 1 and `stepVolume(0.05, -0.1)` is 0 |
+| `synth/recipes` | Every recipe has an attack of at least 0.002 s, a variant count matching the sound table, a level and bus; loop frequencies give whole cycles per loop length |
+| `help` | `helpModel()` lists every `KEY_BINDINGS` row and the Tab row; the audio mapping section mentions every beacon kind |
+
+## Manual checklists
+
+Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one browser. Record results in the task report.
+
+### Keyboard-only pass
+
+- [ ] From page load to exploring the Subway concourse and importing a file, everything works without a mouse.
+- [ ] Tab order is Help, explorer, Clinic lobby, Subway concourse, Import scene file, Volume (then Dismiss when the problems panel shows); Shift+Tab reverses it; focus never gets stuck.
+- [ ] Every focusable element shows the accent focus ring.
+- [ ] Arrows, Space, and Enter on the volume slider and buttons operate those controls and do not move the listener.
+- [ ] `?` opens help with focus inside; Esc closes it and focus returns to where it was.
+- [ ] Holding Up walks at about 4 steps per second; holding Left turns at about 6 turns per second.
+- [ ] Ctrl+R, Alt+Left, and other browser shortcuts still work.
+
+### Screen reader pass
+
+- [ ] NVDA with Firefox and with Chrome: the explorer is announced with its name and enters focus mode, so arrows and Space reach the app.
+- [ ] Narrator with Edge: the same.
+- [ ] Turning quickly produces one "Facing ..." after a pause, not a backlog.
+- [ ] W reads the full summary; pressing W twice reads it twice.
+- [ ] Blocked steps, B, M, and volume keys are announced; a failed import is announced at once (assertive), even while turning.
+- [ ] The start notice and help dialog are read as dialogs; the side panel values can be read with the virtual cursor.
+
+### Blackout
+
+- [ ] B turns the whole window black except `Blackout on (B)`; B turns it off; each change is announced and has its sound.
+- [ ] In blackout, every key still works, beacons and echoes keep playing, and the help dialog shows above the overlay.
+- [ ] Reloading the page starts with blackout off.
+
+### Contrast
+
+- [ ] Measure `--text`, `--muted`, and `--accent` against `--bg` and `--surface`, the border against both, and the focus ring, with the browser's contrast checker or a contrast tool: text at least 4.5:1, borders and focus at least 3:1.
+- [ ] Windows high contrast mode leaves controls usable.
+
+### Audio (headphones)
+
+- [ ] No sound and no `AudioContext` warning before Start.
+- [ ] The start chime is quiet; the volume slider and `-`/`=` change the level smoothly without clicks; the value survives a reload.
+- [ ] A ping facing a wall gives echoes spread left to right; walls closer give higher notes.
+- [ ] A sweep goes around clockwise starting in front; sources behind sound duller.
+- [ ] In the Subway concourse at the start, Exit A is behind left and Exit B behind right; turning 180 degrees swaps them.
+- [ ] The Clinic lobby stairs beacon sounds muffled through the corridor wall and clear through the doorway.
+- [ ] Beacons fade in with their chime and fade out with their exit sound, without clicks; M off and on works.
+- [ ] Beacons duck audibly but gently during a ping or sweep.
+- [ ] Repeated echoes and steps do not sound like one sample repeated.
+- [ ] Walking into a wall gives a soft thud; stepping back into a wall sounds duller than forward.
+- [ ] A level meter on the system output shows peaks below -1 dBFS during a sweep with five beacons playing at volume 100.
+
+### Visual, sound off
+
+- [ ] Every ping and sweep sector lights up the walls it hits.
+- [ ] Landmarks appear when the pulse reaches them, then stay as faint markers; landmarks behind walls do not appear.
+- [ ] Each playing beacon shows an edge cue toward it; a bump flashes the edge on its side.
+- [ ] The N indicator and the listener marker are always visible; the view rotates with the listener.
+- [ ] With reduced motion enabled in Windows, rings disappear but every reveal, marker, and cue remains.
+
+### Import errors
+
+- [ ] A 6 MB file is refused at once with the size message, without a pause for parsing.
+- [ ] A text file that is not JSON, a scene with `version: 2`, and a scene with a coordinate outside its bounds each show their problems with paths; the current building keeps playing.
+- [ ] A scene whose label and `meta.name` contain `<b>bold</b><img src=x onerror=alert(1)>` shows the text literally; no alert runs.
+- [ ] Dropping two files opens the first and says so; dropping a file onto the help dialog does nothing harmful.
+- [ ] A valid scene made by hand (or by map-scout) imports, and its beacons play.
+
+### Deployment
+
+- [ ] After the Pages workflow, `https://hufaei.github.io/EchoCore/sonar-sight/` loads with no console errors and no failed requests; the landing page links to it.
+
+## Showcase checklist
+
+- [ ] **1:15 to 2:05 (50 s).** Load the Clinic lobby; press B; ping twice, turn toward the main entrance's chime, sweep once, take a few steps, bump a wall, press W. The sequence fits in 50 s and the W text is readable in the panel when blackout is turned off at the end of the shot (or captioned in the edit).
+- [ ] **2:05 to 2:30 split screen.** A 960 x 1080 window shows the explorer, the panel, and the footer without scrolling; a sweep in the Subway concourse reads well next to EchoCrypt's cyan pulse.
+- [ ] The recording uses browser audio captured directly, so the stereo image survives.
+
+### Blind-test success criterion (product brief section 10)
+
+- [ ] Procedure: a tester who has not seen the Clinic lobby wears headphones; the operator loads it, presses B, and gives the keyboard to the tester with a 30-second explanation of the keys; the tester explores for one minute without pressing W, then stops and points (relative to their current facing, which the operator notes) toward the main entrance. The operator turns blackout off, presses W, and compares. Pass: within 45 degrees.
+- [ ] Run it with at least two first-time testers. The criterion holds when a majority pass. Record every result, including failures, in `apps/sonar-sight/README.md` (concept review F10: say plainly who tested).
+
+## Testing strategy
+
+- Pure modules: one property test per property above (`test/*.property.test.ts`) and the example tests (`test/*.test.ts`), with Vitest `--run` in Node.
+- Adapters (`audio.ts`, `overlay.ts`, `ui.ts`, `synth/render.ts`, `main.ts`): no browser mocks. They are covered by the manual checklists.
+- A failing property records its seed and counterexample in the task report, and the counterexample becomes a fixed example test once fixed. A property that looks wrong goes to the owner; it is never weakened to pass.
+
+## Traceability
+
+| Requirement | Covered by |
+| --- | --- |
+| R1 | Review of `package.json`, `vite.config.ts`, `pages.yml`, `site/index.html`; `pnpm build`; deployment checklist |
+| R2 | Audio checklist (no sound before Start); keyboard pass; review of the Start handler |
+| R3 | `buildings` and `building` example tests; Property 5 (samples as current buildings); audio and visual checklists |
+| R4 | Property 5; `import` and `text` example tests; import errors checklist |
+| R5 | `tags` example tests; review of the tag vocabulary section and the README copy (task 7.2) |
+| R6 | Properties 3 and 4; `motion` and `keymap` example tests; keyboard pass |
+| R7 | `sonar-plan` example tests; Property 8; audio and visual checklists |
+| R8 | Property 6; `sonar-plan` example tests; audio checklist |
+| R9 | Property 7; Property 8; `beacons` and `mixer` example tests; audio checklist |
+| R10 | Property 1; `words` and `where-am-i` example tests; screen reader pass |
+| R11 | Property 2; `announcer` example tests; screen reader pass |
+| R12 | `keymap`, `help`, and `settings` example tests; keyboard and screen reader passes |
+| R13 | Blackout checklist |
+| R14 | Visual checklist; contrast checklist; showcase split-screen item |
+| R15 | Property 8; `scale`, `mixer`, `variants`, `synth/recipes`, and `settings` example tests; audio checklist |
+| R16 | Showcase checklist; blind-test procedure |
+
+## Open questions
+
+These are decisions this design made beyond the brief. Each has a default; the owner can change it.
+
+1. **Kind priority** `hazard`, `exit`, `escalator` for emitters with several kind tags.
+2. **Label convention** `label:<text>` (at most 26 characters) instead of a format change. A per-emitter name field would need `.echocore.json` version 2 and a `core-sdk` change.
+3. **Exact-case tags.** `Exit` is ignored, not normalized. Map-scout must write lowercase.
+4. **Slides cancel steps.** A step that `slideMove` would slide along a wall is cancelled, as the brief says. This makes doorways need alignment; the sample doorways are 1.5 to 3 m wide for that reason.
+5. **Beacon edge cues** for playing beacons (needed for sound-off reading) are an addition to the brief's "marker only after a ping".
+6. **Step sound and start chime** are additions, for feedback without vision and a quiet first sound.
+7. **Echo pitch quantized** to D major pentatonic, which turns distance into six note bands.
+8. **Sweep echoes without distance delay**, so the clockwise order holds; sector reveals lag their echoes by up to 0.6 s.
+9. **Hazard proximity alert.** Not included. An assertive "Hazard nearby" when within 1.5 m of a hazard would be a small addition if wanted.
+10. **Captions in blackout for the video.** Not included; the edit adds captions. A `?captions` URL switch that shows the last announcement in the blackout overlay would help recording but weakens blind testing.
+11. **Accent color.** The core's cyan is used so the split screen shows one sonar; a distinct lab color is possible.
+12. **Celeste screenshots.** If the owner provides them, the shared defaults (variants, offsets, duck depth and times) replace the values in the sound table.
