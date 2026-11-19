@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EchoCrypt</title>
+  <meta name="description" content="A stealth-horror escape played by ear. Headphones strongly recommended.">
+  <meta name="color-scheme" content="dark">
+</head>
+<body>
+  <div class="fog" aria-hidden="true"><div class="fog-layer a"></div><div class="fog-layer b"></div></div>
+
+  <main id="screens">
+    <section class="screen menu" id="screen-title" aria-labelledby="title-heading">
+      <h1 id="title-heading" class="title">EchoCrypt</h1>
+      <p class="subtitle">Headphones strongly recommended</p>
+      <p class="tagline">Clap to see the crypt for a moment. The wraiths are blind, but they hear everything.</p>
+      <nav class="menu-buttons" aria-label="Title menu">
+        <button type="button" id="btn-begin" class="primary">Begin</button>
+        <button type="button" id="btn-levels">Level select</button>
+        <button type="button" id="btn-controls">Controls</button>
+        <button type="button" id="btn-settings">Settings</button>
+      </nav>
+      <p class="status" id="title-status" role="status"></p>
+      <div class="progress" id="prepare" hidden>
+        <p>Preparing sounds</p>
+        <progress id="prepare-bar" max="1" value="0" aria-label="Preparing sounds"></progress>
+      </div>
+    </section>
+
+    <section class="screen menu" id="screen-levels" aria-labelledby="levels-heading" hidden>
+      <h2 id="levels-heading" class="title small">Level select</h2>
+      <ol class="level-list" id="level-list"></ol>
+      <button type="button" class="back" data-back>Back</button>
+    </section>
+
+    <section class="screen menu" id="screen-controls" aria-labelledby="controls-heading" hidden>
+      <h2 id="controls-heading" class="title small">Controls</h2>
+      <table class="controls">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keys</th></tr></thead>
+        <tbody id="controls-body"></tbody>
+      </table>
+      <p class="hint" id="controls-hint"></p>
+      <button type="button" class="back" data-back>Back</button>
+    </section>
+
+    <section class="screen menu" id="screen-settings" aria-labelledby="settings-heading" hidden>
+      <h2 id="settings-heading" class="title small">Settings</h2>
+      <div class="settings" data-settings></div>
+      <button type="button" class="back" data-back>Back</button>
+    </section>
+
+    <section class="screen card" id="screen-card" aria-live="off" hidden>
+      <p class="card-kicker" id="card-kicker"></p>
+      <h2 class="title" id="card-name"></h2>
+    </section>
+
+    <section class="screen play" id="screen-play" aria-label="EchoCrypt game" hidden>
+      <div class="stage" id="stage">
+        <canvas id="sonar" aria-hidden="true"></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="vignette" aria-hidden="true"></div>
+        <div class="flash" id="flash" aria-hidden="true"></div>
+      </div>
+      <div class="hud" aria-hidden="true">
+        <div class="hud-stones" id="hud-stones">Stones 0</div>
+        <div class="hud-clap" id="hud-clap"><span class="ring"></span><span class="label" id="hud-clap-label">Clap ready</span></div>
+        <div class="hud-key" id="hud-key">Key: none</div>
+        <div class="hud-noise"><div class="fill" id="hud-noise"></div></div>
+        <div class="hud-overlay" id="hud-overlay" hidden>Hearing overlay (H)</div>
+        <div class="hud-hint" id="hud-hint"></div>
+        <div class="hud-door" id="hud-door"></div>
+      </div>
+      <div class="captions" id="captions" aria-hidden="true"></div>
+    </section>
+  </main>
+
+  <dialog id="dlg-pause" aria-labelledby="pause-heading">
+    <h2 id="pause-heading" class="title small">Paused</h2>
+    <div class="menu-buttons">
+      <button type="button" id="btn-resume" class="primary">Resume</button>
+      <button type="button" id="btn-restart">Restart</button>
+    </div>
+    <div class="settings" data-settings></div>
+    <div class="menu-buttons">
+      <button type="button" id="btn-pause-controls">Controls</button>
+      <button type="button" id="btn-quit">Quit to title</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-controls" aria-labelledby="dlg-controls-heading">
+    <h2 id="dlg-controls-heading" class="title small">Controls</h2>
+    <table class="controls"><tbody id="dlg-controls-body"></tbody></table>
+    <button type="button" id="btn-controls-close" class="primary">Close</button>
+  </dialog>
+
+  <dialog id="dlg-win" class="end win" aria-labelledby="win-heading">
+    <h2 id="win-heading" class="title">Escaped</h2>
+    <p id="win-detail"></p>
+    <div class="menu-buttons">
+      <button type="button" id="btn-next" class="primary">Next level</button>
+      <button type="button" id="btn-win-levels">Level select</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-lose" class="end lose" aria-labelledby="lose-heading">
+    <h2 id="lose-heading" class="title">Caught</h2>
+    <p id="lose-detail">A wraith found you in the dark.</p>
+    <div class="menu-buttons">
+      <button type="button" id="btn-retry" class="primary">Retry (R)</button>
+      <button type="button" id="btn-lose-levels">Level select</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-notice" aria-labelledby="notice-text">
+    <p id="notice-text"></p>
+    <button type="button" id="btn-notice" class="primary">Continue</button>
+  </dialog>
+
+  <div id="live" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
