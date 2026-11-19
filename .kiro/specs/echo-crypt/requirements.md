@@ -74,8 +74,8 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 **User story:** As a first-time player, I want to be told to put on headphones before any sound plays, so that the directional audio works and nothing startles me at a bad volume.
 
 1. WHEN the page loads, THE game SHALL show the title screen with the name "EchoCrypt", the line "Headphones strongly recommended", and a focused Begin control, and SHALL play no sound.
-2. THE game SHALL create its one `AudioEngine` (through `createAudioEngine`) only inside the handler of the user's Begin click or key press, with `masterGain` set to the persisted volume (default 0.8).
-3. WHILE the title screen is shown, THE game SHALL pre-render its synthesized sounds with `OfflineAudioContext`, and SHALL NOT create an `AudioContext` before Begin.
+2. THE game SHALL create its one `AudioEngine` (through `createAudioEngine`) only inside the handler of the user gesture that first starts play from the title (the Begin click or key press, or a level-select button when no engine exists yet), with `masterGain` set to the persisted volume (default 0.8).
+3. WHILE the title screen is shown, THE game SHALL pre-render its synthesized sounds with `OfflineAudioContext`, and SHALL NOT create an `AudioContext` before the first play gesture (R2.2).
 4. WHEN Begin is activated before pre-rendering has finished, THE game SHALL show a progress indicator and SHALL continue as soon as rendering completes.
 5. WHEN the audio context is still suspended after Begin, THE game SHALL ask the player to press a key and SHALL call `resume()` from that gesture.
 6. THE title screen SHALL be readable within 1 second of page load on a desktop computer, without waiting for sound rendering.
@@ -228,7 +228,7 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 9. EVERY synthesized sound SHALL have an attack of at least 2 ms and a gentle low-pass on its tonal body.
 10. THE game SHALL render its synthesized sounds with `OfflineAudioContext` from fixed seeds, SHALL peak-normalize every buffer to at most -1 dBFS, and SHALL pick variants and offsets with an audio random generator that is separate from the simulation's generator.
 11. THE game SHALL use CC0 recordings only where synthesis falls short, SHALL register each one in `THIRD_PARTY_NOTICES.md` with its source URL, author, and license, with the CC0 deed in `licenses/`, and SHALL keep all app audio under 2 MB.
-12. THE game SHALL keep at most 8 loops playing at once and at most 6 echoes per clap, so that one-shots always find a voice in the core's 16-voice pool.
+12. THE game SHALL keep at most 8 loops playing at once and at most 6 echoes per clap, so that one-shots always find a voice in the engine's voice pool (`maxVoices: 24`, a starting value to measure).
 13. THE game SHALL start every loop at gain 0 and ramp it up, and SHALL ramp a loop to gain 0 before stopping it, so that loops never click.
 14. WHERE the owner provides screenshots of the Celeste FMOD project, THE default numbers in R13.2 and R13.6 SHALL be replaced by the values read from them.
 
@@ -287,7 +287,7 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 
 **User story:** As a judge, I want to open the game from a link, so that I can play it without installing anything.
 
-1. THE repository SHALL deploy the game with `.github/workflows/pages.yml` to `https://hufaei.github.io/EchoCore/echo-crypt/`, as defined in the shared conventions, on push to `main` and on manual dispatch.
+1. THE repository SHALL deploy the game with `.github/workflows/pages.yml` to `https://hufaei.github.io/EchoCore/echo-crypt/` on push to `main` and on manual dispatch. The workflow builds the core and EchoCrypt explicitly and copies only `apps/echo-crypt/dist`; this deliberately differs from the shared conventions' "each app that exists" wording, and the owner reconciles it when SonarSight lands.
 2. THE repository SHALL serve a landing page from `site/index.html` at `https://hufaei.github.io/EchoCore/` that introduces EchoCore in two sentences and links both apps (SonarSight as "coming soon" until it exists) and the repository.
 3. THE game SHALL have a README in `apps/echo-crypt` that explains how to build the core and start the dev server, the controls, the level format, and the sound design, and links this spec.
 4. THE deployed game SHALL load without console errors in the latest Chrome, Edge, and Firefox.

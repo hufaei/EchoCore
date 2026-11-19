@@ -21,11 +21,11 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - If SonarSight task 1.2 has already landed this change on the working branch, skip this task and say so in the report.
     - _Requirements: R1.5_
   - [ ] 1.3 Pages workflow and landing page
-    - `.github/workflows/pages.yml` exactly as the shared conventions describe: on push to `main` and `workflow_dispatch`; permissions `pages: write` and `id-token: write`; environment `github-pages`; install, build the core and EchoCrypt, assemble `_site/` with `site/index.html` at the root and `apps/echo-crypt/dist` under `echo-crypt/`; deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. SonarSight task 1.5 adds its own build-and-copy step later.
+    - `.github/workflows/pages.yml`: on push to `main` and `workflow_dispatch`; permissions `pages: write` and `id-token: write`; environment `github-pages`; install, build the core and EchoCrypt, assemble `_site/` with `site/index.html` at the root and `apps/echo-crypt/dist` under `echo-crypt/`; deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. SonarSight task 1.5 adds its own build-and-copy step later.
     - `site/index.html`: one static page with inline CSS and no required script, Kiroween flavor (dark, candlelit, a subtle pulse ring that stops under `prefers-reduced-motion`), two sentences about EchoCore, a link to `echo-crypt/`, SonarSight shown as "coming soon", and a link to the repository.
     - `.kiro/steering/structure.md`: add `site/` and `.github/workflows/pages.yml` to the tree.
     - Owner step (agents cannot do it): in the repository settings, set Pages source to "GitHub Actions" once, before the first deployment.
-    - The workflow builds the core and each app that exists, so it works whichever app lands first.
+    - The workflow builds the core and EchoCrypt explicitly and copies only `apps/echo-crypt/dist` (R19.1); it does not try to detect other apps.
     - If SonarSight task 1.2 has already created the workflow and landing page, add only the EchoCrypt build-and-copy step and change the EchoCrypt card to a link.
     - _Requirements: R1.6, R1.7, R19.1, R19.2_
   - [ ] 1.4 Implement `rng.ts` test-first as the smoke test
@@ -85,13 +85,14 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R1.8, R4.2, R4.3, R4.4, R5.6, R6.1, R6.2, R6.4, R6.5, R6.6, R11.8_
   - [ ] 3.5 Implement the view adapter `view.ts`
     - Canvas sizing for the sonar and overlay canvases with a `ResizeObserver` and the device pixel ratio; renderer recreation on a ratio change and on every level start.
-    - `createSonarRenderer` with `pixelsPerMeter: 28 * dpr`, `pulseSpeed: 1 / GAME_TUNING.delayPerMeter`, `holdSeconds: 0.3`, `fadeSeconds: 1.2`, color `#00e5ff`.
+    - `createSonarRenderer` with `pixelsPerMeter: 28 * dpr`, `pulseSpeed: 1 / GAME_TUNING.delayPerMeter`, `holdSeconds: 0.3`, `fadeSeconds: 1.2`, color `#00e5ff`, and `reducedMotion` read once from `prefers-reduced-motion` and passed explicitly (the overlay uses the same flag); call `sonar.start()` right after creating it, since the renderer draws only between `start()` and `stop()`; `dispose()` it on recreation, on leaving a level, and on `pagehide`.
     - Overlay drawing per "Rendering layers": key and exit markers with `worldToScreen`, `revealTime`, and `hitOpacity` (fade 0.6 s under reduced motion), the door outline in `--door`, touched-wall outlines, the player triangle; CSS `drop-shadow` glow. Wraiths are never drawn here outside the hearing overlay (group 8).
     - _Requirements: R6.3, R6.4, R6.7, R12.5, R15.1, R15.3, R15.7_
   - [ ] 3.6 Wire the play screen and the frame loop
     - Begin starts the Antechamber (group 7 adds the level card and level select). The frame loop per the design's "Startup, frame loop, and teardown" step 5: `advanceClock`, `takeFrame`, `step`, event dispatch, `interpolateListener`, `setListener` and `setView` with the same listener.
     - Keyboard through `resolveKey` with `preventDefault` for every bound code during play; pointer lock on canvas click and `movementX` turning; `blur` releases input; `beforeunload` while a level is in progress.
     - Minimal pause: Escape, `visibilitychange` to hidden, window `blur`, or losing pointer lock stops stepping and resets the accumulator; group 7 adds the pause dialog.
+    - Level start creates the renderer through `view.ts` (whose create helper calls `sonar.start()`, task 3.5); leaving the level and `pagehide` call `sonar.dispose()`.
     - Clap events: `sonar.pulse(event.probe)` and `planClapReveal` with `t0 = performance.now() / 1000` in the same frame. A DOM HUD (`aria-hidden`) with the clap ring and "Clap ready"; a denied clap flashes it.
     - _Requirements: R4.5, R4.6, R4.7, R4.8, R5.2, R5.7, R5.8, R6.2, R6.3, R6.7, R15.3, R15.4_
   - [ ] 3.7 Checkpoint: `pnpm typecheck` and `pnpm test` pass, and the Antechamber can be walked and read with claps, silently
@@ -103,7 +104,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R13.2, R13.6, R13.7, R13.8, R13.9, R14.2_
     - _Properties: 8_
   - [ ] 4.2 Implement the pure sound modules
-    - `scale.ts` (`D_MINOR_HZ`, `noteHz`), `mixer.ts` (`BusId`, `composeGain`, `Snapshot`, `SNAPSHOTS` with `clapReveal`, `keyPickup`, `death`, `pause`, `busFactor`, `lowpassCap`), `variants.ts` (`createVariantPicker`, seed `0xec40`, the SonarSight contract), `murmur.ts` (`Mood`, `MOODS`, `MurmurState`, `tickMurmur`, seed `0xec41`).
+    - `scale.ts` (`D_MINOR_HZ`, `noteHz`), `mixer.ts` (`BusId`, `composeGain`, `Snapshot`, `SNAPSHOTS` with `clapReveal`, `keyPickup`, `death`, `pause`, `snapshotFactor`, `lowpassCap`), `variants.ts` (`createVariantPicker`, seed `0xec40`, the SonarSight contract), `murmur.ts` (`Mood`, `MOODS`, `MurmurState`, `tickMurmur`, seed `0xec41`).
     - `synth/recipes.ts`: `SoundId` and every row of the sound table as data, including the murmur syllable pools per mood; seeds `hashSeed(soundId) + variantIndex`.
     - In `config.ts`: `BUS`, `DUCK_3DB`, sound levels, and the snapshot defaults (3 dB, 80 ms in, 300 ms out).
     - _Requirements: R1.8, R13.1, R13.2, R13.3, R13.5, R13.6, R13.7, R13.8, R13.9, R14.2_
@@ -113,7 +114,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R2.3, R2.4, R13.9, R13.10, R14.2_
   - [ ] 4.4 Write the audio plan and gain tests
     - `test/gains.property.test.ts`: Property 7, the one test file for it, created here: every cue of `planEventSounds` over simulated runs and of hand-built events of every `SimEvent` kind, of `planLoops` for every state, and of `tickMurmur`, with random picker seeds, snapshots, reduced intensity, and `alpha`; `composeGain` of up to 8 arbitrary doubles; `snapshotFactor` for every bus and time. 5.10 adds `threatCues` and 7.1 adds `parseVolume`.
-    - `test/audio-plan.test.ts`: the `audio-plan` row (scrape layer in the same frame, `step.water.run`, the door grind enter, loop at gain 0, and exit 1.2 s later, at most 8 loops with 3 hunting wraiths and an opening door, `huntEnter` and `huntExit`).
+    - `test/audio-plan.test.ts`: the `audio-plan` row (scrape layer in the same frame, `step.water.run`, the door grind enter, loop at gain 0, and exit 1.2 s later, at most 8 loops with 3 hunting wraiths and an opening door, `huntEnter` and `huntExit`, and the app-side long fade: the ambience target gain is 0 at its start, half at 1 s, and full from 2 s).
     - _Requirements: R13.1, R13.3, R13.4, R13.5, R13.12, R13.13, R14.1_
     - _Properties: 7_
   - [ ] 4.5 Implement `audio-plan.ts`
@@ -141,7 +142,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R8.1, R8.3, R8.4, R8.5_
     - _Properties: 3_
   - [ ] 5.4 Implement `hearing.ts`
-    - `Sound`, `HearingRecord`, `perceivedLevel`, `hearSounds`, using only `spatialize` with `GAME_TUNING` and `wallsBetween` on the active scene, and `heard = perceived > threshold`. No other rule.
+    - `Sound`, `HearingRecord`, `Hearer`, `perceivedLevel`, `hearSounds(hearer, sounds, scene, tuning)` (a `Hearer` is `{ id, position, heading, threshold }`, so this module does not import `wraith.ts`), using only `spatialize` with `GAME_TUNING` and `wallsBetween` on the active scene, and `heard = perceived > threshold`. No other rule.
     - _Requirements: R1.8, R8.1, R8.3, R8.4, R8.5_
   - [ ] 5.5 Write the navigation tests
     - `test/nav.property.test.ts`: Property 4, with the first-principles oracle graph and Dijkstra. It uses the small-scene generator that 5.3 adds to `test/arbitraries.ts`, so it runs after 5.3. `test/nav.test.ts`: the `nav` row (21 x 8 grid for 10.2 m x 4 m, no corner cutting, a thin wall cuts an edge, the nearest reachable cell).
@@ -155,7 +156,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R17.2_
   - [ ] 5.8 Write the wraith tests
     - `test/wraith.property.test.ts`: Property 9 (whole-run simulation; set an explicit per-test timeout, for example 60 s), with the noise bias in half of the runs. `test/wraith.test.ts`: the `wraith` row (dormant until woken, patrol pause in `[90, 150)` steps, patrol to investigate on a sound, investigate to hunt at 45 consecutive steps and not at 44 with a gap, linger 180 steps then the nearest patrol point, hunt to investigate on a louder sound and after 60 unheard steps, the stuck valve at 120 steps, `speedScale`). The wake is driven by a `keyTaken` input to `stepWraith`, which the key phase supplies in 6.2.
-    - `test/sim.test.ts`: caught at 0.59 m with no wall, not caught at 0.59 m through a wall.
+    - `test/sim.test.ts`: `lastHearing` lists every active wraith and sound of the step; caught at 0.59 m with no wall, not caught at 0.59 m through a wall (a hand-built state with a thin test wall between the centers; simulated movers never get that close across a wall).
     - _Requirements: R9.1, R9.2, R9.3, R9.4, R9.5, R9.6, R9.7, R9.10, R9.12_
     - _Properties: 9_
   - [ ] 5.9 Implement `wraith.ts` and the wraith steps of `sim.ts`
@@ -187,7 +188,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - In `test/levels.test.ts`: the Ossuary and the Bell Crypt match the design (ids, names, floors, seeds, stones, wall counts 25 and 35, wraith settings) and pass the R17.2 checks; the Property 6 base set now includes all three levels through `test/arbitraries.ts`.
     - _Requirements: R3.13, R17.1, R17.2_
   - [ ] 6.4 Author levels 2 and 3
-    - `src/levels/ossuary.echocrypt.json` and `src/levels/bell-crypt.echocrypt.json` from the design tables (walls in table order, the pillars clockwise from the north side). Add both to `SHIPPED_LEVEL_IDS`. If a check in 6.3 fails, fix the design first, then the JSON.
+    - `src/levels/ossuary.echocrypt.json` and `src/levels/bell-crypt.echocrypt.json` from the design tables (walls in table order; the pillars in the order `nw`, `sw`, `ne`, `se`, and within each pillar `n`, `e`, `s`, `w`). Add both to `SHIPPED_LEVEL_IDS`. If a check in 6.3 fails, fix the design first, then the JSON.
     - _Requirements: R3.13, R17.1, R17.2_
   - [ ] 6.5 Wire stones, key, door, and endings
     - Stones: head-locked whoosh, the floor's impact at the landing point, `sonar.pulse(planStonePulse(...))`, HUD "Stones N", `uiDenied` and "No stones left" once per level.
@@ -203,7 +204,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R12.4, R14.3, R14.5, R16.1, R16.3_
     - _Properties: 7_
   - [ ] 7.2 Implement `settings.ts`, `progress.ts`, `controls.ts`, and `captions.ts`
-    - Storage keys, `parseVolume` (rounded to 0.05), `parseFlag`, `stepVolume`; `parseProgress`, `markCleared`, `isUnlocked`; `controlsModel()` built from `KEY_BINDINGS`; `describeBearing` (SonarSight's bands), `captionFor`, `CaptionQueue`.
+    - Storage keys, `parseVolume` (a trimmed, non-empty decimal string in `[0, 1]`, rounded to 0.05; `""` and anything else gives 0.8), `parseFlag`, `stepVolume`; `parseProgress`, `markCleared`, `isUnlocked`; `controlsModel()` built from `KEY_BINDINGS`; `describeBearing` (the design's exact band comparisons), `captionFor`, `CaptionQueue`.
     - _Requirements: R1.8, R12.4, R14.3, R14.5, R16.1, R16.3_
   - [ ] 7.3 Title, level select, controls, settings, and the level card
     - Storage reads and writes in `ui.ts` inside `try`/`catch`, each field falling back on its own, with "Settings will not be saved in this browser." when storage throws. The engine is created with the stored volume.
@@ -251,7 +252,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - The design's Audio (game), Visual sound off, Keyboard and pointer, and Reduced motion and intensity checklists in the latest Chrome, Edge, and Firefox on Windows (Safari best effort), plus no console errors in each. Record each result in the report. The Deployment item runs after the merge to `main`.
     - _Requirements: R1.7, R2.1, R5.7, R5.8, R12.3, R14.4, R15.6, R15.8, R15.9, R19.4_
   - [ ] 9.2 Run the deferred core checklists
-    - The design's Core Audio and Core Canvas checklists (deferred from `core-sdk` tasks 5.6 and 6.6), the Canvas one with the game's renderer. Record each result in the report.
+    - The design's Core Audio and Core Canvas checklists (deferred from `core-sdk` tasks 5.6 and 6.6), the Canvas one with the game's renderer. The "sixteen loops plus one one-shot" item runs on the core demo page, because the game's engine has 24 voices. Record each result in the report.
     - Then mark the passing items in the Audio and Canvas checklists of `.kiro/specs/core-sdk/design.md`, with one line naming the browsers and the date. A failing item goes to the `core-sdk` spec as a finding; it is not fixed in the app.
     - _Requirements: R2.2, R6.3, R14.3_
   - [ ] 9.3 Write `apps/echo-crypt/README.md`
