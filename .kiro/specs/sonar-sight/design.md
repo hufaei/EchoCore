@@ -59,7 +59,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `text.ts` | pure | `cleanText`, `plural` |
 | `tags.ts` | pure | `Kind`, `KIND_PRIORITY`, `readKind`, `readLabel`, `landmarkName` |
 | `building.ts` | pure | `Building`, `Landmark`, `createBuilding`, `DEFAULT_START_HEADING` |
-| `import.ts` | pure | `MAX_IMPORT_BYTES`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, `ImportOutcome` |
+| `import.ts` | pure | `MAX_IMPORT_BYTES`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, `importSummary`, `ImportOutcome` |
 | `motion.ts` | pure | `Explorer`, `createExplorer`, `headingOf`, `listenerOf`, `step`, `turn` |
 | `keymap.ts` | pure | `Command`, `KeyInput`, `KeyContext`, `KEY_BINDINGS`, `resolveKey`, `acceptRepeat` |
 | `words.ts` | pure | `describeBearing`, `formatDistance`, `compassName`, `compassDegrees`, `formatHeading`, `formatPosition`, `occlusionWords` |
@@ -194,11 +194,11 @@ Rules:
 2. When an emitter carries several kind tags, the kind is the first of `hazard`, `exit`, `escalator` that it carries (`KIND_PRIORITY`). Safety information wins, then the way out.
 3. An emitter without a kind tag is a **silent landmark**: no sound, but it is announced by "where am I" and drawn when a ping reveals it. This is how map-scout marks a reception desk, a help point, or restrooms.
 4. **Label tags.** The core `Emitter` has only `id`, `position`, and `tags`, and `SceneMeta` belongs to the whole scene, so names travel in a tag. A tag that starts with exactly `label:` gives the display name: the text after the prefix, passed through `cleanText` (below). The first label tag whose cleaned text is not empty wins. Because a tag holds at most 32 characters (`SCENE_LIMITS.maxTagLength`), a label holds at most 26. Producers should write short names ("Main entrance", "Escalator to platform 1").
-5. Without a usable label, the name is the kind's name (`Exit`, `Escalator`, `Hazard`); for a silent landmark it is the id with `-`, `_`, and `.` replaced by spaces and cleaned (`info-desk` becomes `info desk`), or `Landmark` if that is empty.
+5. Without a usable label, the name is the kind's name (`Exit`, `Escalator`, `Hazard`); for a silent landmark it is the id with `-`, `_`, and `.` replaced by spaces and cleaned to 60 characters (`info-desk` becomes `info desk`), or `Landmark` if that is empty.
 6. Wall tags have no meaning in v1 and are ignored. Candidates for a later version (for example glass or doors) need a spec change first.
 7. SonarSight never rewrites a file, so unknown tags written by other tools (for example EchoCrypt level tags) survive.
 
-`cleanText(raw, maxLength)` first turns tab, line feed, and carriage return (U+0009, U+000A, U+000D) into spaces, so `Main\nentrance` reads `Main entrance`; it then removes the other C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, label 26, JSON error detail 160, one problem line 200.
+`cleanText(raw, maxLength)` first turns tab, line feed, and carriage return (U+0009, U+000A, U+000D) into spaces, so `Main\nentrance` reads `Main entrance`; it then removes the other C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, landmark name from an id 60, label 26, JSON error detail 160, one problem line 200.
 
 ## Sample buildings
 
@@ -334,23 +334,31 @@ file chosen or dropped
 ```ts
 type ImportOutcome =
   | { readonly ok: true; readonly building: Building; readonly fileName: string }
-  | { readonly ok: false; readonly building: Building; readonly fileName: string; readonly problems: readonly string[] };
+  | {
+      readonly ok: false; readonly building: Building; readonly fileName: string;
+      readonly problems: readonly string[];   // the lines to show, at most 11
+      readonly problemCount: number;          // the number of problems found, for the summary
+    };
 
 function sizeProblem(fileName: string, byteLength: number): string | null;
 function parseBuildingText(text: string, fallbackName: string, serial: number):
-  { readonly ok: true; readonly building: Building } | { readonly ok: false; readonly problems: readonly string[] };
+  | { readonly ok: true; readonly building: Building }
+  | { readonly ok: false; readonly problems: readonly string[]; readonly problemCount: number };
+function importSummary(outcome: ImportOutcome & { readonly ok: false }): string; // the assertive summary
 function importSceneText(current: Building, fileName: string, text: string, serial: number): ImportOutcome;
 function failedImport(current: Building, fileName: string, problems: readonly string[]): ImportOutcome;
 ```
 
-- A failed outcome's `building` is `current` itself (the same object), so the caller has nothing to roll back (Property 5).
-- `baseName` is the cleaned file name with a trailing `.echocore.json` or `.json` removed (case-insensitive).
+- A failed outcome's `building` is `current` itself (the same object), so the caller has nothing to roll back (Property 5). `failedImport` sets `problemCount` to `problems.length`.
+- `<file>` in messages is `cleanText(fileName, 60)`. `baseName` is the raw file name with a trailing `.echocore.json` or `.json` removed (case-insensitive), then `cleanText(..., 60)`, so a long name keeps no extension fragment.
+- `parseBuildingText` uses `fallbackName` as `<file>` in its messages; `importSceneText` reports the same messages with the cleaned file name as `<file>` and passes `baseName` as the fallback name.
 - Messages (all cleaned text):
-  - Size: `<file> is <size> MB. SonarSight opens scene files up to 5 MB.` (size with one decimal).
-  - Empty text: `<file> is empty.`
+  - Size: `<file> is <size> MB. SonarSight opens scene files up to 5 MB.`, with `<size> = (byteLength / 1048576).toFixed(1)` (1 MB is 1,048,576 bytes, so the limit is exactly 5 MB).
+  - Read failure (`file.text()` rejects, for example a dropped folder or a file removed meanwhile): `<file> could not be read.`
+  - Empty text, including text of only whitespace (`text.trim() === ''`): `<file> is empty.`
   - Not JSON: `<file> is not valid JSON: <detail>.`
-  - Scene errors: one line per error, `<path>: <message>`, with `(file)` for the empty root path; at most `MAX_LISTED_PROBLEMS = 10` lines, then `and <n> more problems.` (`parseScene` returns at most 50).
-  - Summary for the assertive announcement: `Could not open <file>: <n> problem(s). The current building is still loaded.`
+  - Scene errors: one line per error, `<path>: <message>`, with `(file)` for the empty root path; at most `MAX_LISTED_PROBLEMS = 10` lines, then, when more were found, one more element `and <plural(m, 'more problem')>.` with `m` the number not listed (`and 1 more problem.`, `and 40 more problems.`). `parseScene` returns at most 50.
+  - Summary for the assertive announcement: `Could not open <file>: <plural(n, 'problem')>. The current building is still loaded.`, where `n` is the number of problems found: the number of scene errors (all of them, not the listed lines), or 1 for a size, read, empty, or JSON problem.
 - Drop handling: `dragover` and `drop` call `preventDefault` on the window. Only the first `File` of the drop is used; with more than one, the success or failure announcement ends with `Only the first file was opened.`. A drop with no file is ignored.
 - The file input has `accept=".json,application/json"`; the content is validated anyway.
 - The "Import problems" panel is a `<section>` with heading "Import problems", the summary, a `<ul>` of problem lines (each set with `textContent`), and a Dismiss button. It stays until dismissed (Dismiss or Esc) or until the next successful load.
