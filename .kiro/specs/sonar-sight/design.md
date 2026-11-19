@@ -198,7 +198,7 @@ Rules:
 6. Wall tags have no meaning in v1 and are ignored. Candidates for a later version (for example glass or doors) need a spec change first.
 7. SonarSight never rewrites a file, so unknown tags written by other tools (for example EchoCrypt level tags) survive.
 
-`cleanText(raw, maxLength)` removes C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, label 26, JSON error detail 160, one problem line 200.
+`cleanText(raw, maxLength)` first turns tab, line feed, and carriage return (U+0009, U+000A, U+000D) into spaces, so `Main\nentrance` reads `Main entrance`; it then removes the other C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, label 26, JSON error detail 160, one problem line 200.
 
 ## Sample buildings
 
@@ -572,7 +572,7 @@ Constants: `POLITE_INTERVAL_SECONDS = 0.8`, `ASSERTIVE_INTERVAL_SECONDS = 1.0`.
 - `submit` sets the channel's `pending` to `text` (replacing an older pending text: latest wins), then runs the channel's emit rule.
 - Emit rule: when `pending` is not `null` and (`lastEmitSeconds` is `null` or `now - lastEmitSeconds >= interval`), emit `pending` at `now`, set `lastEmitSeconds = now`, and clear `pending`.
 - `tick` runs the emit rule on both channels. The frame loop calls it every frame.
-- The adapter writes an emitted text to its region. To make a screen reader repeat identical text (R11.5), it first sets the region's `textContent` to `""` and sets the text in the next animation frame.
+- The adapter writes an emitted text to its region. To make a screen reader repeat identical text (R11.5), it first sets the region's `textContent` to `""` and sets the text 50 ms later with `setTimeout` (not the next animation frame, because a browser may update its accessibility tree only after animation-frame callbacks, so the empty state would be skipped). The throttle intervals (0.8 s and 1.0 s) are far longer than this gap, so two writes to one region never overlap.
 - The side panel's "Last" line is set at `submit` time, so it shows the latest message at once (R11.6).
 
 What is announced:
@@ -803,7 +803,7 @@ Notes:
 3. If `engine.context.state` is still `suspended` after Start, the next handled key calls `engine.resume()`.
 4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand sweep echoes due within 0.05 s to the engine, and pulse the sectors with `now >= start` (see "Sweep"); `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
 5. Building load: cancel the sweep, release every loop through the driver (with `desired = []` for the old serial, then the new building's list next frame), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
-6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`.
+6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`. A `pageshow` with `persisted: true` (a page restored from the back/forward cache after that teardown) reloads the page, so it starts again from the notice.
 
 ## Error handling
 
@@ -893,7 +893,7 @@ _Requirements: R15.5, R15.8, R9.3_
 
 | Module | Cases |
 | --- | --- |
-| `text` | Control characters, U+202E, and U+2066 are removed; whitespace runs collapse; truncation at 26 keeps 25 code units plus `…`; `plural(1, 'landmark')` and `plural(2, ...)` |
+| `text` | Tab, line feed, and carriage return become spaces; other control characters, U+202E, and U+2066 are removed; whitespace runs collapse; truncation at 26 keeps 25 code units plus `…`; `plural(1, 'landmark')` and `plural(2, ...)` |
 | `tags` | `exit` gives exit; `Exit` and `exits` give no kind; `["escalator", "hazard"]` gives hazard; `["exit", "escalator"]` gives exit; `label:Main entrance` names it; `label:` and `label:   ` are skipped for the next label tag; a label with HTML such as `<img src=x>` stays literal text; no label gives `Exit`, or `info desk` for id `info-desk`, or `Landmark` for id `---` |
 | `building` | No `start` gives the bounds center facing north; `meta.name` wins over the file name; an empty name falls back to `Imported building`; landmarks keep file order and indexes |
 | `import` | A file of 5,242,881 bytes is refused with the size message and 5,242,880 is not; empty text; truncated JSON; `version: 2` gives `version: unsupported version 2; this build reads version 1`; a root error uses `(file)`; 50 errors list 10 lines plus `and 40 more problems.`; a file name with `.echocore.json` and `.JSON` endings gives the right base name |
