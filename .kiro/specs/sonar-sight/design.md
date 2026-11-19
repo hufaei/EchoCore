@@ -450,6 +450,7 @@ function clockwiseOffset(bearing: number): number; // bearing >= 0 ? bearing : b
   - Echo: each frame, every sector with an echo whose start time is within 0.05 s is handed to the engine once, with `engine.playOneShot(buffer, position, { ...cue, delaySeconds: max(0, start - now) })`, so the audio clock places it at its start time. At most two sweep echoes wait in the engine at any time, so the voice pool never steals a pending echo.
   - Pulse: `sonar.pulse(sector.probe)` is called once, in the first frame with `now >= start`. That frame's `now` is the sector's actual pulse time, and the sector's reveals use it as their start (see "Reveals and markers"). The visual therefore lags its echo by at most one frame and never precedes it, except on a cancel (below); pulsing early would light walls up to 50 ms before the echo.
 - Visual timing: a sector's hits light up `d / PULSE_SPEED` after its pulse, so at most one frame plus `d / PULSE_SPEED` after its echo (at most 0.6 s at 20 m). This lag is accepted: the order of sectors on screen equals the order of echoes, and farther walls still light up later, as in a ping.
+- Late sectors: a sector that has not been handed over by `start + 0.05` s (the frame loop stalled, for example in a hidden tab) is dropped with its echo, pulse, and reveals, so a resumed sweep never releases its echoes together and out of order.
 - Cancel: a sector counts as started once it is handed over, that is from the first frame with `now >= start - 0.05`, whether or not it has an echo (a queued echo cannot be recalled from the engine). A move or a turn pulses at once every started sector that has not pulsed yet, with its reveals (the only case where a pulse comes up to 0.05 s early, so that no queued echo is left without its visual), drops every sector that has not started together with its reveals, and ends the ducking snapshot at that moment. A building load drops every remaining sector, because the old renderer and markers are cleared anyway.
 
 ### Busy rule and ducking
@@ -464,7 +465,7 @@ A landmark is revealed by a ping or a sweep when:
 - for a ping, `|relativeBearing(listener, position)| <= PI / 4`; for a sweep, always, in the sector `j = floor((clockwiseOffset(bearing) + PI / 16) / (PI / 8)) mod 16`,
 - and `wallsBetween(scene, listener.position, position) === 0`.
 
-The plan records `Reveal { landmarkIndex, sectorIndex, distance }` (`sectorIndex` is `null` for a ping, and the revealing sector's index for a sweep). The adapter hands a reveal to the overlay when its pulse is called. The overlay computes `revealAt = revealTime(pulseAt, distance, PULSE_SPEED)`, where `pulseAt` is the time `sonar.pulse` was actually called for that reveal (`t0` for a ping; for a sweep, the sector's actual pulse time from "Sweep", normally at or just after `t0 + sectors[sectorIndex].startOffsetSeconds`), so the marker lights up together with the renderer's hit, and draws the marker with alpha `max(hitOpacity(now, revealAt, 0.3, fade), remembered ? 0.35 : 0)`, where `fade` is 1.2 s, or 0.6 s under reduced motion (the renderer's own rule, decided by the same `reducedMotion` value the app passes to the renderer; see "Visual design"), and `remembered` becomes true once `now >= revealAt`. Remembered markers are cleared when a building loads.
+The plan records `Reveal { landmarkIndex, sectorIndex, distance }` (`sectorIndex` is `null` for a ping, and the revealing sector's index for a sweep). The adapter hands a reveal to the overlay when its pulse is called. The overlay computes `revealAt = revealTime(pulseAt, distance, PULSE_SPEED)`, where `pulseAt` is the time `sonar.pulse` was actually called for that reveal (`t0` for a ping; for a sweep, the sector's actual pulse time from "Sweep", normally at or just after `t0 + sectors[sectorIndex].startOffsetSeconds`), so the marker lights up together with the renderer's hit, and draws the marker with alpha `max(hitOpacity(now, revealAt, 0.3, fade), remembered ? 0.35 : 0)`, (when a landmark is revealed again while its previous reveal is still fading, the overlay takes the larger of the two `hitOpacity` values, so a lit marker does not dip to the remembered level until the new pulse reaches it), where `fade` is 1.2 s, or 0.6 s under reduced motion (the renderer's own rule, decided by the same `reducedMotion` value the app passes to the renderer; see "Visual design"), and `remembered` becomes true once `now >= revealAt`. Remembered markers are cleared when a building loads.
 
 Landmarks are not revealed through walls. An occluded beacon is still heard, and its direction shows as an edge cue (see "Visual design").
 
@@ -615,7 +616,7 @@ type KeyContext = 'explorer' | 'page' | 'dialog';
 function resolveKey(input: KeyInput, context: KeyContext): Command | null;
 ```
 
-`KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel:
+`KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel. Each entry holds one command, so the Shift row below is two entries (`Shift + Left arrow`, turn -6, "Turn left 90 degrees"; `Shift + Right arrow`, turn +6, "Turn right 90 degrees"):
 
 | Keys | Scope | Command | Help text |
 | --- | --- | --- | --- |
@@ -637,7 +638,7 @@ function resolveKey(input: KeyInput, context: KeyContext): Command | null;
 Rules:
 
 - `context` is `dialog` while the start notice or the help dialog is open (the adapter checks `dialog.open`); `explorer` when `document.activeElement` is the explorer or `document.body`; otherwise `page`. In `dialog` context `resolveKey` returns `null`; the native `<dialog>` handles Esc and Tab. In `page` context only global keys resolve, so arrows, Space, and Enter keep working on the slider and buttons.
-- Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it. Shift matters only for the arrows.
+- Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it (a layout that types `?` with AltGr reports Ctrl and Alt, so it falls under the modifier rule; the Help button covers it). Space is `key === ' '`. Shift matters only for Left and Right: Shift with Up or Down steps like Up or Down, and Shift with any other bound key gives that key's command.
 - Auto-repeat (`repeat: true`) resolves only for the arrows; the adapter then applies `acceptRepeat` with the step or turn interval. Every other key ignores repeats.
 - The adapter calls `preventDefault` for every resolved command, so Space and the arrows never scroll the page.
 - Tab and Shift+Tab are never handled; the browser moves focus. The help table adds one row for them: "Tab, Shift + Tab: move between controls".
@@ -758,7 +759,7 @@ export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const
 - `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(LEVEL[sound], BUS[bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
 - `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
 - `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL.echo, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
-- `VariantPicker.next(sound)` returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
+- `VariantPicker.next(sound)` returns `{ variant: 0, pitchFactor: 1, levelFactor: 1 }` for a sound whose randomization is "none" in the sound table (`start`, `error`, and the loops). Otherwise it returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
 
 ### Sound table
 
@@ -864,7 +865,7 @@ _Requirements: R6.1, R6.2, R6.3, R6.4, R6.5_
 
 ### Property 4: turns stay normalized and compose exactly
 
-For every start heading in `(-PI, PI]` and every sequence of up to 60 turns from `{-6, -1, 1, 6}` applied to `createExplorer(building)`: `headingOf` of the result is in `(-PI, PI]`, `headingSteps` is an integer in `[0, 24)`, and `headingOf(result) === normalizeAngle(start + k * PI / 12)` with `k` the sum of the turns modulo 24 in `[0, 24)`. In addition, applying 24 turns of `+1` (or 4 turns of `+6`) to any explorer in the sequence returns a heading `===` to its heading before those turns.
+For every start heading in `(-PI, PI]` and every sequence of up to 60 turns from `{-6, -1, 1, 6}` applied to `createExplorer(building)`: `headingOf` of the result is in `(-PI, PI]`, `headingSteps` is an integer in `[0, 24)`, and `headingOf(result) === normalizeAngle(start + k * TURN_STEP_RADIANS)` with `k` the sum of the turns modulo 24 in `[0, 24)` and `TURN_STEP_RADIANS = PI / 12` (written as a product with the constant, as `headingOf` computes it, because `k * PI / 12` rounds differently in floating point for some `k`). In addition, applying 24 turns of `+1` (or 4 turns of `+6`) to any explorer in the sequence returns a heading `===` to its heading before those turns.
 
 _Requirements: R6.6, R6.7_
 
