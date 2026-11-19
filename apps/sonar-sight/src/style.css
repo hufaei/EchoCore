@@ -137,6 +137,24 @@ button {
   font-weight: 600;
 }
 
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.volume-value {
+  min-width: 3ch;
+  font-family: var(--mono);
+  text-align: right;
+}
+
 .import-problems {
   margin-top: 1rem;
   padding: 0.75rem;

@@ -17,6 +17,9 @@ export interface Shell {
   readonly sampleSubway: HTMLButtonElement;
   readonly importButton: HTMLButtonElement;
   readonly importInput: HTMLInputElement;
+  readonly volumeSlider: HTMLInputElement;
+  /** The visible percent next to the slider; screen readers get `aria-valuetext` instead. */
+  readonly volumeValue: HTMLElement;
   readonly importProblems: HTMLElement;
   readonly importSummary: HTMLElement;
   readonly importList: HTMLUListElement;
@@ -53,6 +56,8 @@ export function getShell(): Shell {
     sampleSubway: byId('sample-subway', HTMLButtonElement),
     importButton: byId('import-button', HTMLButtonElement),
     importInput: byId('import-input', HTMLInputElement),
+    volumeSlider: byId('volume', HTMLInputElement),
+    volumeValue: byId('volume-value', HTMLElement),
     importProblems: byId('import-problems', HTMLElement),
     importSummary: byId('import-summary', HTMLElement),
     importList: byId('import-list', HTMLUListElement),

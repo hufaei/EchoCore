@@ -49,6 +49,12 @@ describe('createVariantPicker', () => {
     }
   });
 
+  // The design's "none" randomization: rare sounds (start, error, loops) play unchanged, and the
+  // loops must keep exactly the level and pitch the beacon cue sets.
+  test.each(SOUND_IDS.filter((id) => SOUNDS[id].variants === 1))('%s: one variant, so no pitch or level offset', (id) => {
+    for (const pick of picks.get(id)!) expect(pick).toEqual({ variant: 0, pitchFactor: 1, levelFactor: 1 });
+  });
+
   test('the same seed gives the same sequence', () => {
     expect(pickAll(VARIANT_PICKER_SEED, 50)).toEqual(pickAll(VARIANT_PICKER_SEED, 50));
     expect(pickAll(7, 50)).toEqual(pickAll(7, 50));

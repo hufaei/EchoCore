@@ -6,6 +6,7 @@ import type { Listener, ParseSceneResult, Scene, Vec2 } from '@jltnoorg/echocore
 import { createBuilding } from '../src/building.js';
 import type { Building } from '../src/building.js';
 import { VARIANT_PICKER_SEED } from '../src/config.js';
+import type { Snapshot } from '../src/mixer.js';
 import type { Explorer } from '../src/motion.js';
 
 export type Bounds = Scene['bounds'];
@@ -212,3 +213,41 @@ export const pickerSeedArb: fc.Arbitrary<number> = fc.oneof(
   fc.constant(VARIANT_PICKER_SEED),
   fc.integer({ min: 0, max: 0xffff_ffff }),
 );
+
+// Group 4: beacons and the ducking snapshot.
+
+/**
+ * Building with a listener inside its bounds; in a quarter of the cases the listener stands exactly
+ * on a landmark, so beacons at distance 0 are covered.
+ */
+export const buildingAndBeaconListenerArb: fc.Arbitrary<{ building: Building; listener: Listener }> = fc
+  .tuple(buildingAndListenerArb, fc.nat(), fc.integer({ min: 0, max: 3 }))
+  .map(([{ building, listener }, pick, quarter]) => {
+    const { landmarks } = building;
+    if (quarter !== 0 || landmarks.length === 0) return { building, listener };
+    return { building, listener: { ...listener, position: landmarks[pick % landmarks.length]!.position } };
+  });
+
+/** App time in seconds, as `performance.now() / 1000` gives it. */
+const appTimeArb = numberIn(0, 1e4);
+
+/** A ducking snapshot lasting 0 to 5 s, or `null`. */
+export const snapshotArb: fc.Arbitrary<Snapshot> = fc.option(
+  fc.record({ start: appTimeArb, length: numberIn(0, 5) }).map(({ start, length }) => ({ startSeconds: start, endSeconds: start + length })),
+  { nil: null },
+);
+
+/**
+ * A snapshot and a time: mostly from 1 s before the snapshot to 1 s after its recovery, including the
+ * exact ramp edges (start, end of the ramp in, end, end of the recovery), otherwise any app time.
+ */
+export const snapshotAndTimeArb: fc.Arbitrary<{ snapshot: Snapshot; time: number }> = snapshotArb.chain((snapshot): fc.Arbitrary<{ snapshot: Snapshot; time: number }> => {
+  if (snapshot === null) return appTimeArb.map((time) => ({ snapshot, time }));
+  const { startSeconds: s, endSeconds: e } = snapshot;
+  const time = fc.oneof(
+    { arbitrary: numberIn(Math.max(0, s - 1), e + 0.3 + 1), weight: 3 },
+    { arbitrary: fc.constantFrom(s, s + 0.08, e, e + 0.3), weight: 1 },
+    { arbitrary: appTimeArb, weight: 1 },
+  );
+  return time.map((t) => ({ snapshot, time: t }));
+});

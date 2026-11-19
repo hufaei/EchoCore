@@ -1,10 +1,24 @@
-import { createAudioEngine, createSonarRenderer } from '@jltnoorg/echocore';
-import type { AudioEngine, DirectionCue, Listener, SonarRenderer } from '@jltnoorg/echocore';
+import { createSonarRenderer, wallsBetween } from '@jltnoorg/echocore';
+import type { DirectionCue, Listener, SonarRenderer, SpatialCue } from '@jltnoorg/echocore';
 import './style.css';
-import type { Building } from './building.js';
+import { createAppAudio } from './audio.js';
+import {
+  beaconCue,
+  beaconTranspose,
+  createBeaconDriver,
+  forgetBeacon,
+  loopId,
+  loopSoundFor,
+  selectBeacons,
+  updateBeacons,
+  type BeaconAction,
+  type BeaconDriver,
+} from './beacons.js';
+import type { Building, Landmark } from './building.js';
 import clinicText from './buildings/clinic-lobby.echocore.json?raw';
 import subwayText from './buildings/subway-concourse.echocore.json?raw';
 import {
+  BEACON_TUNING,
   BUMP_FLASH_SECONDS,
   PIXELS_PER_METER_CSS,
   PULSE_SPEED,
@@ -14,21 +28,24 @@ import {
   TURN_REPEAT_SECONDS,
   VARIANT_PICKER_SEED,
 } from './config.js';
-import { stepSounds, type SoundRequest } from './cues.js';
+import { directSound, headLockedSound, stepSounds, type SoundRequest } from './cues.js';
 import { failedImport, importSceneText, importSummary, parseBuildingText, sizeProblem } from './import.js';
 import type { ImportOutcome } from './import.js';
 import { acceptRepeat, resolveKey, type Command, type KeyContext } from './keymap.js';
-import type { Snapshot } from './mixer.js';
+import { duckFactor, type Snapshot } from './mixer.js';
 import { createExplorer, headingOf, listenerOf, step, turn, type Explorer } from './motion.js';
 import { createCanvasSizer, createOverlay, type CanvasSizer, type Overlay } from './overlay.js';
 import { planPing, planSweep, type Reveal, type SweepPlan } from './sonar-plan.js';
+import { parseStoredVolume, stepVolume, VOLUME_KEY } from './settings.js';
+import type { SoundId } from './synth/recipes.js';
+import { renderSoundBank, type SoundBank } from './synth/render.js';
 import { cleanText, plural } from './text.js';
 import { getShell } from './ui.js';
 import { createVariantPicker } from './variants.js';
 
-// Group 4 replaces this with the stored volume.
-const START_MASTER_GAIN = 0.8;
 const REPEAT_GAP_MS = 50;
+/** Color of the beacon edge cues: `--text`, so they stay apart from the cyan sonar and bump flash. */
+const BEACON_CUE_COLOR = '#e6e8eb';
 const AUDIO_UNAVAILABLE = 'Audio could not start in this browser. Visual sonar and announcements still work.';
 const SAMPLE_FAILED = 'The sample building could not be loaded.';
 const FIRST_FILE_ONLY = ' Only the first file was opened.';
@@ -54,9 +71,23 @@ interface BumpFlash {
 // Read once, so every renderer and the overlay fade agree (design "Visual design").
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** A loop the beacon driver holds, kept with its building so release and stop still work after a load. */
+interface HeldLoop {
+  readonly building: Building;
+  readonly landmark: Landmark;
+  /** The last cue sent to the engine; a release fades from it. */
+  cue: SpatialCue;
+}
+
 const ui = getShell();
 const picker = createVariantPicker(VARIANT_PICKER_SEED);
-let engine: AudioEngine | null = null;
+const audio = createAppAudio();
+// Rendering needs no user gesture, so it runs while the start notice is shown (design "Startup", step 1).
+const bankReady: Promise<SoundBank | null> = renderSoundBank().catch((error: unknown) => {
+  console.error('SonarSight could not render its sounds.', error);
+  return null;
+});
+let volume = readStoredVolume();
 let started = false;
 let frameId: number | null = null;
 let building: Building | null = null;
@@ -75,6 +106,12 @@ let snapshot: Snapshot = null;
 let bump: BumpFlash | null = null;
 let lastStepSeconds = -Infinity;
 let lastTurnSeconds = -Infinity;
+let beaconsOn = true;
+let driver: BeaconDriver = createBeaconDriver();
+/** The current building's beacon landmarks by loop id. */
+let beaconLandmarks = new Map<string, Landmark>();
+/** Every loop the driver holds, by loop id, including releasing loops of an earlier building. */
+const heldLoops = new Map<string, HeldLoop>();
 
 interface Sample {
   readonly button: HTMLButtonElement;
@@ -115,9 +152,125 @@ function loadedText(next: Building, firstSentence: string): string {
   );
 }
 
-/** Hands sounds to the audio adapter. Group 4 (task 4.4) fills this in; until then it is silent. */
+/** Hands sounds to the audio adapter; silent while audio is unavailable. */
 function playSounds(requests: readonly SoundRequest[]): void {
-  void requests;
+  audio.playSounds(requests);
+}
+
+/** Plays a head-locked UI sound. */
+function playUi(sound: SoundId): void {
+  if (listener !== null) playSounds([headLockedSound(listener, sound, picker)]);
+}
+
+/** The stored master volume, or the default when storage is unavailable or holds no valid value. */
+function readStoredVolume(): number {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(VOLUME_KEY);
+  } catch {
+    // Storage can be disabled or blocked; the default applies and nothing persists.
+  }
+  return parseStoredVolume(raw);
+}
+
+function showVolume(): void {
+  const percent = String(Math.round(volume * 100));
+  ui.volumeSlider.value = percent;
+  ui.volumeSlider.setAttribute('aria-valuetext', `${percent} percent`);
+  ui.volumeValue.textContent = percent;
+}
+
+/** Makes `next` the volume: slider, engine, and storage. */
+function applyVolume(next: number): void {
+  volume = next;
+  showVolume();
+  audio.setVolume(next);
+  try {
+    localStorage.setItem(VOLUME_KEY, String(next));
+  } catch {
+    // No persistence without storage, and no message (design "Error handling").
+  }
+}
+
+function volumeCommand(delta: number): void {
+  applyVolume(stepVolume(volume, delta));
+  playUi('uiTick');
+  announce(`Volume ${Math.round(volume * 100)} percent.`, 'polite');
+}
+
+function toggleBeacons(): void {
+  // Turning off releases every loop through the driver on the next frame, with its exit sound.
+  beaconsOn = !beaconsOn;
+  playUi(beaconsOn ? 'toggleOn' : 'toggleOff');
+  ui.status.beacons.textContent = beaconsOn ? 'On' : 'Off';
+  announce(beaconsOn ? 'Beacons on.' : 'Beacons off.', 'polite');
+}
+
+/** The `beaconEnter` or `beaconExit` one-shot at `landmark`, through its current walls. */
+function playBeaconSound(sound: 'beaconEnter' | 'beaconExit', current: Building, landmark: Landmark, who: Listener): void {
+  if (landmark.kind === null) return;
+  const walls = wallsBetween(current.scene, who.position, landmark.position);
+  playSounds([directSound(who, landmark.position, walls, sound, BEACON_TUNING, picker, beaconTranspose(landmark.kind))]);
+}
+
+function applyBeaconAction(action: BeaconAction, current: Building, who: Listener, duck: number): void {
+  switch (action.type) {
+    case 'start': {
+      const landmark = beaconLandmarks.get(action.id);
+      if (landmark === undefined || landmark.kind === null) {
+        // Not a beacon of the current building; selectBeacons never asks for one.
+        driver = forgetBeacon(driver, action.id);
+        return;
+      }
+      const { position, cue } = beaconCue(current, landmark, who, duck);
+      // Silent start; the per-frame update below ramps it to `cue` in this frame (the fade in).
+      if (!audio.startLoop(action.id, loopSoundFor(landmark.kind), position, { ...cue, gain: 0 })) {
+        driver = forgetBeacon(driver, action.id);
+        return;
+      }
+      heldLoops.set(action.id, { building: current, landmark, cue });
+      playBeaconSound('beaconEnter', current, landmark, who);
+      return;
+    }
+    case 'resume':
+      // Playing again: the per-frame update ramps it back to its cue.
+      return;
+    case 'release': {
+      const loop = heldLoops.get(action.id);
+      if (loop === undefined) return;
+      audio.updateLoop(action.id, loop.landmark.position, { ...loop.cue, gain: 0 });
+      // A loop of an earlier building only fades: its position means nothing in the new plan.
+      if (loop.building === current) playBeaconSound('beaconExit', current, loop.landmark, who);
+      return;
+    }
+    case 'stop':
+      audio.stopLoop(action.id);
+      heldLoops.delete(action.id);
+      return;
+  }
+}
+
+/**
+ * Moves the beacon driver toward the beacons that should play, updates every playing loop, and
+ * returns one edge cue per playing beacon (design "Beacons", "Visual design"). Runs without audio
+ * too, because the edge cues are the beacons' visual counterpart.
+ */
+function updateBeaconLoops(now: number, current: Building, who: Listener): DirectionCue[] {
+  const duck = duckFactor(now, snapshot);
+  const next = updateBeacons(driver, now, selectBeacons(current, who, beaconsOn));
+  driver = next.driver;
+  for (const action of next.actions) applyBeaconAction(action, current, who, duck);
+  const cues: DirectionCue[] = [];
+  for (const [id, phase] of driver.held) {
+    const loop = heldLoops.get(id);
+    if (phase.phase !== 'playing' || loop === undefined || loop.building !== current) continue;
+    const { position, cue, spatialGain } = beaconCue(current, loop.landmark, who, duck);
+    audio.updateLoop(id, position, cue);
+    loop.cue = cue;
+    const strength = 0.15 + 0.45 * Math.min(1, Math.max(0, spatialGain / BEACON_TUNING.maxGain));
+    cues.push({ bearing: cue.bearing, strength, color: BEACON_CUE_COLOR });
+  }
+  return cues;
 }
 
 function updatePanelPose(): void {
@@ -131,7 +284,7 @@ function updatePanelPose(): void {
 function syncView(): void {
   viewDirty = false;
   if (listener === null) return;
-  engine?.setListener(listener);
+  audio.setListener(listener);
   sonar?.setView(listener);
 }
 
@@ -286,9 +439,11 @@ function dispatch(command: Command, repeat: boolean, now: number): void {
     case 'sweep':
       startSweep(now);
       return;
-    // Group 4 (tasks 4.7 and 4.8) wires beacons and volume.
     case 'beacons':
+      toggleBeacons();
+      return;
     case 'volume':
+      volumeCommand(command.delta);
       return;
     // Group 5 (tasks 5.3 and 5.4) wires where am I, blackout, help, and close.
     case 'whereAmI':
@@ -308,8 +463,8 @@ function keyContext(): KeyContext {
 }
 
 /**
- * The one place a building becomes current (design "Startup", step 5). Group 4 adds the beacon
- * release here.
+ * The one place a building becomes current (design "Startup", step 5). The old building's loops
+ * are released by the next frame: their ids carry the old serial, so they are no longer desired.
  */
 function loadBuilding(next: Building, announcement: string, sample: Sample | null = null): void {
   // The old renderer and markers are cleared below, so no sector of the old sweep needs a pulse.
@@ -317,6 +472,10 @@ function loadBuilding(next: Building, announcement: string, sample: Sample | nul
   snapshot = null;
   bump = null;
   building = next;
+  beaconsOn = true;
+  beaconLandmarks = new Map(
+    next.landmarks.filter((landmark) => landmark.kind !== null).map((landmark) => [loopId(next, landmark), landmark]),
+  );
   explorer = createExplorer(next);
   listener = listenerOf(explorer);
   overlay?.clear();
@@ -380,6 +539,7 @@ async function openFile(file: File, more: boolean): Promise<void> {
     loadBuilding(outcome.building, loadedText(outcome.building, `${outcome.building.name} loaded from ${outcome.fileName}.`) + note);
   } else {
     showImportProblems(outcome);
+    playUi('error');
     announce(importSummary(outcome) + note, 'assertive');
   }
 }
@@ -402,23 +562,18 @@ function frame(): void {
   const now = performance.now() / 1000;
   if (viewDirty) syncView();
   advanceSweep(now);
-  // Group 4 (task 4.7) adds one cue per playing beacon to this list.
-  const cues: DirectionCue[] = [];
+  const cues = updateBeaconLoops(now, building, listener);
   const flash = bumpCue(now);
   if (flash !== null) cues.push(flash);
   sonar?.setDirectionCues(cues);
   overlay?.draw(now, building, listener, pixelsPerMeter);
 }
 
-function start(): void {
+async function start(): Promise<void> {
   started = true;
-  // The only engine creation: it must run inside the Start gesture (autoplay policy, R2.2).
-  let audioFailed = false;
-  try {
-    engine = createAudioEngine({ masterGain: START_MASTER_GAIN });
-  } catch {
-    audioFailed = true;
-  }
+  // The only engine creation: it must run inside the Start gesture (autoplay policy, R2.2),
+  // before awaiting the bank, which may still be rendering.
+  audio.open(volume);
   ui.startNotice.close();
   // Sized synchronously here, so the first renderer below gets the real device pixel ratio.
   sizer = createCanvasSizer(ui.explorer, [ui.sonarCanvas, ui.overlayCanvas], (_dpr, dprChanged) => {
@@ -428,9 +583,16 @@ function start(): void {
   overlay = createOverlay(ui.overlayCanvas, { reducedMotion });
   ui.explorer.focus();
   frameId = requestAnimationFrame(frame);
+  // A failed open or a failed render both mean audio unavailable; `useBank` disposes the engine then.
+  const audioAvailable = audio.useBank(await bankReady);
+  // pagehide clears the frame loop; nothing may start after that teardown.
+  if (frameId === null) return;
   // Announced after the modal closes, because content outside an open modal is inert.
-  if (audioFailed) announce(AUDIO_UNAVAILABLE, 'assertive');
-  loadSample(CLINIC);
+  if (!audioAvailable) announce(AUDIO_UNAVAILABLE, 'assertive');
+  // A sample or import chosen while the bank was rendering wins over the default.
+  if (building === null) loadSample(CLINIC);
+  // The first sound after Start is the quiet start chime (hearing safety).
+  playUi('start');
 }
 
 document.addEventListener('keydown', (event) => {
@@ -440,8 +602,12 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   // Before Start, or if the first sample failed, there is nothing to act on.
   if (building === null) return;
+  // A key press is a user gesture, so a context the browser left suspended can resume now.
+  audio.resumeIfSuspended();
   dispatch(command, event.repeat, performance.now() / 1000);
 });
+
+ui.volumeSlider.addEventListener('input', () => applyVolume(Number(ui.volumeSlider.value) / 100));
 
 for (const sample of SAMPLES) sample.button.addEventListener('click', () => loadSample(sample));
 ui.importButton.addEventListener('click', () => ui.importInput.click());
@@ -453,6 +619,7 @@ ui.importInput.addEventListener('change', () => {
 });
 ui.importDismiss.addEventListener('click', () => {
   ui.importProblems.hidden = true;
+  playUi('uiTick');
   // Dismiss had focus and is now hidden; the Import button is the control the panel belongs to.
   ui.importButton.focus();
 });
@@ -471,7 +638,7 @@ ui.startNotice.addEventListener('cancel', (event) => event.preventDefault());
 ui.startNotice.addEventListener('close', () => {
   if (!started) ui.startNotice.showModal();
 });
-ui.startButton.addEventListener('click', start, { once: true });
+ui.startButton.addEventListener('click', () => void start(), { once: true });
 
 window.addEventListener('pagehide', () => {
   if (frameId !== null) cancelAnimationFrame(frameId);
@@ -480,12 +647,13 @@ window.addEventListener('pagehide', () => {
   sonar = null;
   sizer?.dispose();
   sizer = null;
-  void engine?.dispose();
-  engine = null;
+  // Stops every beacon loop and one-shot and closes the context.
+  audio.dispose();
 });
 // pagehide tore everything down, so a page restored from the back/forward cache starts over.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) location.reload();
 });
 
+showVolume();
 ui.startNotice.showModal();

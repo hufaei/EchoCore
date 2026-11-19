@@ -41,6 +41,15 @@ export const BUS = { sonar: 1, beacon: 0.6, ui: 0.7 } as const;
 /** Beacon-bus ducking during a ping or sweep: linear factor (-3 dB), ramp in and ramp out in seconds. */
 export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const;
 
+// Beacons.
+
+/** Most beacon loops held at once, playing and releasing together. */
+export const BEACON_BUDGET = 6;
+/** Farthest Euclidean distance of a selected beacon, in meters. */
+export const BEACON_RANGE_METERS = 30;
+/** Time from a beacon's release to its stop, in seconds. */
+export const BEACON_RELEASE_SECONDS = 0.3;
+
 // Ping and sweep.
 
 /** Reach of pings and sweeps, in meters. */

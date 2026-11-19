@@ -107,43 +107,43 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - _Requirements: R3.4, R6.4, R6.5, R6.8, R6.9, R7.2, R7.4, R8.3, R8.4, R14.5_
   - [x] 3.10 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 4. Beacons and the sound system
-  - [ ] 4.1 Write the sound data and settings tests
+- [x] 4. Beacons and the sound system
+  - [x] 4.1 Write the sound data and settings tests
     - `test/recipes.test.ts`: the `synth/recipes` row (attack at least 2 ms, variant counts match the sound table, level and bus present, whole cycles per loop length).
     - `test/settings.test.ts`: the `settings` row. `test/mixer.test.ts`: add the `duckFactor` cases.
     - Extend `test/gains.property.test.ts` (Property 8) to `headLockedSound` for every UI sound id and to `parseStoredVolume` of any string or `null`.
     - _Requirements: R9.7, R15.3, R15.4, R15.5, R15.7, R15.8_
     - _Properties: 8_
-  - [ ] 4.2 Implement the recipes, the snapshot, and settings
+  - [x] 4.2 Implement the recipes, the snapshot, and settings
     - Fill `synth/recipes.ts` with every recipe of the sound table as data (frequencies and glides, partials, envelopes, filters, noise, loop lengths, seeds via `hashSeed(soundId) + variantIndex`).
     - `duckFactor` in `mixer.ts` (3 dB, 80 ms in, 300 ms out). `settings.ts`: `VOLUME_KEY`, `parseStoredVolume`, `stepVolume`.
     - _Requirements: R9.7, R15.1, R15.3, R15.4, R15.7, R15.8_
-  - [ ] 4.3 Implement the synthesis adapter `synth/render.ts`
+  - [x] 4.3 Implement the synthesis adapter `synth/render.ts`
     - Render every `(soundId, variant)` with `OfflineAudioContext(1, ..., 48000)` from the recipes when the page loads, with seeded noise, a gentle low-pass on bodies, peak normalized to 0.5, seamless loops (whole cycles, decaying strikes rendered over two loop lengths, 50 ms noise crossfade). No recordings.
     - A failed render is treated as audio unavailable. If Start is pressed first, the handler creates the engine at once and awaits the bank.
     - _Requirements: R2.4, R15.1, R15.4_
-  - [ ] 4.4 Implement the audio adapter `audio.ts` and one-shot playback
+  - [x] 4.4 Implement the audio adapter `audio.ts` and one-shot playback
     - Own the engine; play `SoundRequest`s; become no-ops when audio is unavailable; call `resume()` on the next handled key when the context is still suspended.
     - Play the ping and its echoes in the same frame as the pulse; hand each sweep echo over within 0.05 s of its start with `delaySeconds = max(0, start - now)`, separately from the sector's pulse (3.9); play `step`, `bump` (from the step target, `ECHO_TUNING`, delay 0), `sweepStart`, `uiTick`, `error` on failed imports, and the `start` chime after Start. Record each ping or sweep interval as the ducking snapshot.
     - _Requirements: R2.3, R2.4, R6.4, R6.5, R7.1, R7.3, R8.1, R8.2, R15.2, R15.7_
-  - [ ] 4.5 Write the beacon tests
+  - [x] 4.5 Write the beacon tests
     - `test/beacons.property.test.ts`: Property 7, with a fake engine that applies the actions.
     - `test/beacons.test.ts`: the `beacons` row of the example tests.
     - Extend `test/gains.property.test.ts` (Property 8) to `beaconCue` with `duckFactor(time, snapshot)` and `directSound` for `beaconEnter` and `beaconExit`.
     - _Requirements: R9.1, R9.3, R9.4, R9.5, R15.5_
     - _Properties: 7, 8_
-  - [ ] 4.6 Implement `beacons.ts`
+  - [x] 4.6 Implement `beacons.ts`
     - `loopId`, `selectBeacons` (6 nearest within 30 m, ties by file order, `[]` when off), `createBeaconDriver`, `updateBeacons` (the four steps in the design's order, budget 6 counting releasing loops, stop 0.3 s after release), `forgetBeacon`, `beaconCue`.
     - _Requirements: R9.1, R9.3, R9.4, R9.5_
-  - [ ] 4.7 Wire beacons into the frame loop
+  - [x] 4.7 Wire beacons into the frame loop
     - Apply `start` (silent `startLoop`, `updateLoop` to the target in the same frame, `beaconEnter`; `forgetBeacon` when `startLoop` returns `false`), `release` (`updateLoop` to gain 0, `beaconExit`), `stop`, and per-frame `updateLoop` with `beaconCue` and `duckFactor(now)`.
     - One direction cue per playing beacon with the strength rule in "Visual design".
     - M toggles beacons with `toggleOn` or `toggleOff`, the panel, and the announcement. `loadBuilding` releases the old building's loops and turns beacons on.
     - _Requirements: R3.4, R9.1 to R9.8_
-  - [ ] 4.8 Volume slider, keys, and storage
+  - [x] 4.8 Volume slider, keys, and storage
     - The labeled `<input type="range" min="0" max="100" step="5">` with `aria-valuetext`; `-`, `=`, and `+` through `stepVolume` with `uiTick` and `Volume <n> percent.`; `setMasterGain`; `localStorage` under `sonar-sight.volume` wrapped in `try`/`catch`; the engine is created with the stored value.
     - _Requirements: R2.3, R12.8, R15.8_
-  - [ ] 4.9 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 4.9 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 5. Accessibility: words, announcements, keyboard, and blackout
   - [ ] 5.1 Write the words, where-am-i, announcer, and help tests

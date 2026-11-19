@@ -41,6 +41,11 @@
             <button type="button" id="sample-clinic" aria-pressed="false">Clinic lobby</button>
             <button type="button" id="sample-subway" aria-pressed="false">Subway concourse</button>
             <button type="button" id="import-button">Import scene file</button>
+            <div class="volume">
+              <label for="volume">Volume</label>
+              <input type="range" id="volume" min="0" max="100" step="5" value="80" aria-valuetext="80 percent" />
+              <span id="volume-value" class="volume-value" aria-hidden="true">80</span>
+            </div>
             <input
               type="file"
               id="import-input"

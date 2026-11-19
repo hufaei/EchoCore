@@ -74,7 +74,6 @@ describe('sonar-sight Property 4: turns stay normalized and compose exactly', ()
           expect(Number.isInteger(explorer.headingSteps)).toBe(true);
           expect(explorer.headingSteps).toBeGreaterThanOrEqual(0);
           expect(explorer.headingSteps).toBeLessThan(24);
-          // The design writes `k * PI / 12`; headingOf is defined with TURN_STEP_RADIANS (see report).
           expect(h).toBe(normalizeAngle(start + k * TURN_STEP_RADIANS));
 
           let circle = explorer;

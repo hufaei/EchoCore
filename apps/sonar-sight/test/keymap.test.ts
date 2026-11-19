@@ -23,10 +23,10 @@ interface Row {
 }
 
 // The design's "Keyboard" table, with its Shift row split in two as KEY_BINDINGS does.
-// Shift matters only for the arrows, so other keys must resolve with Shift held too.
+// Shift matters only for Left and Right, so every other key must resolve with Shift held too.
 const ROWS: readonly Row[] = [
-  { keys: 'Up arrow', scope: 'explorer', command: { type: 'step', direction: 1 }, inputs: [press('ArrowUp')] },
-  { keys: 'Down arrow', scope: 'explorer', command: { type: 'step', direction: -1 }, inputs: [press('ArrowDown')] },
+  { keys: 'Up arrow', scope: 'explorer', command: { type: 'step', direction: 1 }, inputs: [press('ArrowUp'), press('ArrowUp', shift)] },
+  { keys: 'Down arrow', scope: 'explorer', command: { type: 'step', direction: -1 }, inputs: [press('ArrowDown'), press('ArrowDown', shift)] },
   { keys: 'Left arrow', scope: 'explorer', command: { type: 'turn', steps: -1 }, inputs: [press('ArrowLeft')] },
   { keys: 'Right arrow', scope: 'explorer', command: { type: 'turn', steps: 1 }, inputs: [press('ArrowRight')] },
   { keys: 'Shift + Left arrow', scope: 'explorer', command: { type: 'turn', steps: -6 }, inputs: [press('ArrowLeft', shift)] },
