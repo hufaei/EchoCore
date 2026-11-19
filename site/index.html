@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EchoCore: hear the shape of a room</title>
+  <meta name="description" content="EchoCore is a zero-backend TypeScript SDK for spatial sound in the browser, with two apps built on it.">
+  <style>
+    :root {
+      --void: #030305;
+      --crypt: #0d0b10;
+      --bone: #e8dfc8;
+      --ash: #9c9484;
+      --sonar: #00e5ff;
+      --ember: #d9a441;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: radial-gradient(ellipse at 50% 35%, #0b0a0f 0%, var(--void) 70%);
+      color: var(--bone);
+      font: 17px/1.6 system-ui, sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 48px 20px;
+    }
+    main { max-width: 720px; width: 100%; text-align: center; position: relative; }
+    .ring {
+      position: absolute;
+      left: 50%;
+      top: 64px;
+      width: 12px;
+      height: 12px;
+      margin: -6px 0 0 -6px;
+      border: 1px solid var(--sonar);
+      border-radius: 50%;
+      opacity: 0;
+      pointer-events: none;
+      animation: pulse 4.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+    }
+    .ring.late { animation-delay: 2.1s; }
+    @keyframes pulse {
+      0% { transform: scale(1); opacity: 0.55; }
+      100% { transform: scale(48); opacity: 0; }
+    }
+    h1 {
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(2.4rem, 6vw, 3.6rem);
+      letter-spacing: 0.08em;
+      margin: 96px 0 8px;
+      text-shadow: 0 0 18px rgba(217, 164, 65, 0.45), 0 0 2px rgba(232, 223, 200, 0.6);
+    }
+    .lede { color: var(--ash); margin: 0 auto 40px; max-width: 34em; }
+    .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; text-align: left; }
+    .card {
+      display: block;
+      background: var(--crypt);
+      border: 1px solid #221f27;
+      border-radius: 10px;
+      padding: 20px 22px;
+      color: inherit;
+      text-decoration: none;
+    }
+    a.card:hover { border-color: var(--ash); }
+    a:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+    .card h2 {
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-weight: 400;
+      letter-spacing: 0.06em;
+      margin: 0 0 6px;
+      font-size: 1.4rem;
+    }
+    .card p { margin: 0; color: var(--ash); font-size: 0.95rem; }
+    .soon { opacity: 0.6; }
+    .tag { display: inline-block; margin-top: 12px; font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--sonar); }
+    .soon .tag { color: var(--ash); }
+    footer { margin-top: 40px; color: var(--ash); font-size: 0.9rem; }
+    footer a { color: var(--bone); }
+    @media (prefers-reduced-motion: reduce) {
+      .ring { animation: none; opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="ring" aria-hidden="true"></div>
+    <div class="ring late" aria-hidden="true"></div>
+    <h1>EchoCore</h1>
+    <p class="lede">EchoCore is a zero-backend TypeScript SDK that hears the shape of a room: it casts acoustic rays off walls, renders binaural sound through the browser's HRTF panner, and draws sonar pulses on a dark canvas. Two very different apps are built on the same skeleton.</p>
+    <div class="apps">
+      <a class="card" href="echo-crypt/">
+        <h2>EchoCrypt</h2>
+        <p>A stealth-horror escape played by ear. Clap to see the crypt for a moment, and slip past blind wraiths that hunt by sound.</p>
+        <span class="tag">Play now · headphones recommended</span>
+      </a>
+      <div class="card soon">
+        <h2>SonarSight</h2>
+        <p>An accessibility tool for getting to know a building by ear before a visit.</p>
+        <span class="tag">Coming soon</span>
+      </div>
+    </div>
+    <footer>
+      Built for Kiroween 2026 · <a href="https://github.com/hufaei/EchoCore">Source on GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>
