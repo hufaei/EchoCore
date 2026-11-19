@@ -66,46 +66,46 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - _Requirements: R2.3, R3.3, R3.4, R4.1, R4.5, R4.6, R4.7, R4.8, R14.6_
   - [x] 2.8 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 3. Movement, ping, sweep, and visuals
-  - [ ] 3.1 Write the motion and keymap tests
+- [x] 3. Movement, ping, sweep, and visuals
+  - [x] 3.1 Write the motion and keymap tests
     - `test/motion.property.test.ts`: Properties 3 and 4. The Property 3 scene generator places walls within 1 m of the explorer in half of the cases.
     - `test/motion.test.ts` and `test/keymap.test.ts`: the `motion` and `keymap` rows of the example tests, including `acceptRepeat` at 0.24 s and 0.25 s.
     - _Requirements: R6.1 to R6.8, R12.2, R12.3_
     - _Properties: 3, 4_
-  - [ ] 3.2 Implement `motion.ts` and `keymap.ts`
+  - [x] 3.2 Implement `motion.ts` and `keymap.ts`
     - `Explorer`, `createExplorer`, `headingOf`, `listenerOf`, `step`, `turn` per "Movement and turning": bounds inset by 0.25 m give `edge`; `slideMove` with an exact-equality check gives `moved` or `wall`; blocked steps return the input explorer; `headingSteps` modulo 24.
     - `Command`, `KeyInput`, `KeyContext`, `KEY_BINDINGS` (the full table, including the global keys wired in groups 4 and 5), `resolveKey`, `acceptRepeat` per "Keyboard".
     - _Requirements: R6.1 to R6.8, R12.1, R12.2, R12.3_
-  - [ ] 3.3 Add the sample reachability test
+  - [x] 3.3 Add the sample reachability test
     - In `test/buildings.test.ts`: for each sample, every landmark has a point within 1.5 m that is reachable from the start with `step` and `turn` along the four axis headings (breadth-first search on the 0.5 m lattice). If it fails, fix the sample layout in the design first, then the JSON; never loosen the test.
     - _Requirements: R3.1_
-  - [ ] 3.4 Write the cue chain tests
+  - [x] 3.4 Write the cue chain tests
     - `test/scale.test.ts`, `test/variants.test.ts` (including same seed, same sequence), and `test/mixer.test.ts` (the `composeGain` cases; `duckFactor` comes in 4.1): the matching rows of the example tests.
     - _Requirements: R15.2, R15.3, R15.5_
-  - [ ] 3.5 Implement the cue chain
+  - [x] 3.5 Implement the cue chain
     - `rng.ts` (`createRng` mulberry32, `hashSeed`), `variants.ts` (`createVariantPicker` with shuffle order, pitch and level offsets, picker seed `0x50a7`), `scale.ts` (`SCALE_SEMITONES`, `quantizeToScale`), `mixer.ts` (`composeGain`), `cues.ts` (`SoundRequest`, `headLockedSound`, `directSound`, `echoSound`, `stepSounds`).
     - In `config.ts`: `ECHO_TUNING`, `BEACON_TUNING`, `BUS`, `DUCK`, and the levels. In `synth/recipes.ts`: `SoundId` and each sound's variant count, pitch offset, bus, and level from the sound table; the synthesis parameters are filled in by 4.2.
     - _Requirements: R15.2, R15.3, R15.5, R15.6, R15.7_
-  - [ ] 3.6 Write the sonar plan tests
+  - [x] 3.6 Write the sonar plan tests
     - `test/sonar-plan.property.test.ts`: Property 6.
     - `test/gains.property.test.ts`: Property 8 for `planPing`, `planSweep` (start sound and echoes), the step and bump sounds of `step` outcomes, and `composeGain` of arbitrary doubles. This file is the one Property 8 test; 4.1 and 4.5 extend it.
     - `test/sonar-plan.test.ts`: the `sonar-plan` row of the example tests.
     - _Requirements: R7.1, R7.3, R8.1, R8.2, R14.4, R15.5_
     - _Properties: 6, 8_
-  - [ ] 3.7 Implement `sonar-plan.ts`
+  - [x] 3.7 Implement `sonar-plan.ts`
     - `planPing` (one 91-ray fan of 90 degrees, 20 m, no bounces; 7 audio rays at stride 15 with `echoSound` and the cue delay), `planSweep` (16 sectors of 23 rays, clockwise from the front, offsets `0.2 + j * 0.125` s, center-ray echoes with delay 0), `clockwiseOffset`, reveals (range, fan or sector, `wallsBetween` = 0), and `endsAfterSeconds`, per "Ping and sweep" and "Reveals and markers".
     - _Requirements: R7.1, R7.3, R8.1, R8.2, R14.4_
-  - [ ] 3.8 Implement the overlay adapter `overlay.ts`
+  - [x] 3.8 Implement the overlay adapter `overlay.ts`
     - Canvas sizing for both canvases with a `ResizeObserver` and the device pixel ratio; renderer recreation when the ratio changes.
     - Overlay drawing each frame: revealed markers with `revealTime` and `hitOpacity` (hold 0.3 s, fade 1.2 s, or 0.6 s under reduced motion), remembered faint markers at 0.35, names in 12 px monospace with `fillText`, the listener triangle at the center pointing up, and the `N` indicator toward north. Glow with CSS `drop-shadow`.
     - _Requirements: R14.2, R14.3, R14.4, R14.8_
-  - [ ] 3.9 Wire the explorer: keys, movement, ping, sweep, and the frame loop
+  - [x] 3.9 Wire the explorer: keys, movement, ping, sweep, and the frame loop
     - Key handling through `resolveKey` with the context rule, `preventDefault` for resolved commands, and `acceptRepeat` for held arrows.
     - Steps and turns: `setListener` and `setView` with the same listener in the next frame; panel updates; turn and blocked-step announcements; the bump flash as an accent direction cue for 0.4 s.
     - Ping and sweep: the busy rule; `sonar.pulse` for a ping at once, and for each sweep sector once in the first frame with `now >= start` (never early except on a cancel), recording that frame's time as the sector's actual pulse time; reveals passed to the overlay with their actual pulse time; a move or turn pulses at once every handed-over sector that has not pulsed yet and drops the sectors that have not been handed over, and a load drops every remaining sector, per the cancel rule in the design's "Sweep". Sounds are handed to the audio adapter in 4.4.
     - Read `prefers-reduced-motion` once at startup. Create the sonar renderer with `pixelsPerMeter: 24 * dpr`, `pulseSpeed: PULSE_SPEED`, color `#00e5ff`, and that `reducedMotion` value on every creation; the overlay fade uses the same value; `loadBuilding` disposes and recreates it and clears remembered markers; `pagehide` disposes it.
     - _Requirements: R3.4, R6.4, R6.5, R6.8, R6.9, R7.2, R7.4, R8.3, R8.4, R14.5_
-  - [ ] 3.10 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 3.10 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 4. Beacons and the sound system
   - [ ] 4.1 Write the sound data and settings tests

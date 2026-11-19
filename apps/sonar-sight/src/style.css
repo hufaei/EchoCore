@@ -213,3 +213,8 @@ button {
   white-space: nowrap;
   border: 0;
 }
+
+/* The marker glow; the core renderer draws its own glow on the canvas below. */
+#overlay-canvas {
+  filter: drop-shadow(0 0 4px rgb(0 229 255 / 0.6));
+}

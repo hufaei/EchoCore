@@ -6,6 +6,8 @@ import subwayText from '../src/buildings/subway-concourse.echocore.json?raw';
 import type { Kind } from '../src/tags.js';
 import type { Building } from '../src/building.js';
 import { parseBuildingText } from '../src/import.js';
+import { createExplorer, step, turn } from '../src/motion.js';
+import type { Explorer } from '../src/motion.js';
 
 // Expected content transcribed from the design's "Sample buildings" tables, in table order.
 // The where-am-i texts (group 5) and the blind-test task depend on these exact layouts.
@@ -161,5 +163,31 @@ describe.each([CLINIC, SUBWAY])('$name sample', (sample) => {
     for (const wall of scene.walls) {
       expect(distanceToSegment(start.position, wall.a, wall.b), wall.id).toBeGreaterThanOrEqual(0.25);
     }
+  });
+
+  // R3.1: a landmark the user cannot walk up to makes the preview misleading. If this fails,
+  // change the sample layout in the design first, then the JSON; never loosen the test.
+  test('every landmark has a point within 1.5 m reachable from the start by axis-aligned steps', () => {
+    const building = load(sample);
+    // Both starts face an axis, so turns of 0, 6, 12, and 18 steps cover the four axis headings
+    // and every reached position lies on the 0.5 m lattice through the start.
+    const latticeKey = (e: Explorer): string => `${Math.round(e.position.x * 2)},${Math.round(e.position.y * 2)}`;
+    const start = createExplorer(building);
+    const seen = new Set([latticeKey(start)]);
+    const reached: Explorer[] = [start];
+    for (let i = 0; i < reached.length; i++) {
+      for (const turnSteps of [0, 6, 12, 18]) {
+        const result = step(turn(reached[i]!, turnSteps), 1);
+        if (result.outcome !== 'moved') continue;
+        const key = latticeKey(result.explorer);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        reached.push(result.explorer);
+      }
+    }
+    const unreachable = building.landmarks
+      .filter((l) => !reached.some((e) => Math.hypot(e.position.x - l.position.x, e.position.y - l.position.y) <= 1.5))
+      .map((l) => l.name);
+    expect(unreachable).toEqual([]);
   });
 });

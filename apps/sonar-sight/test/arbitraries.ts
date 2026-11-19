@@ -1,10 +1,12 @@
 // Shared fast-check generators for SonarSight, per the design's "Shared generator rules".
 // Later groups extend this file; keep every generator valid for `parseScene`.
 import fc from 'fast-check';
-import { SCENE_LIMITS, normalizeAngle, parseScene } from '@jltnoorg/echocore';
+import { SCENE_LIMITS, normalizeAngle, parseScene, serializeScene } from '@jltnoorg/echocore';
 import type { Listener, ParseSceneResult, Scene, Vec2 } from '@jltnoorg/echocore';
 import { createBuilding } from '../src/building.js';
 import type { Building } from '../src/building.js';
+import { VARIANT_PICKER_SEED } from '../src/config.js';
+import type { Explorer } from '../src/motion.js';
 
 export type Bounds = Scene['bounds'];
 
@@ -115,3 +117,98 @@ export const sceneArb: fc.Arbitrary<Scene> = sceneCandidateArb
 export const buildingArb: fc.Arbitrary<Building> = fc
   .tuple(sceneArb, displayTextArb(80), fc.nat())
   .map(([scene, fallbackName, serial]) => createBuilding(scene, fallbackName, serial));
+
+// Group 3: explorers and picker seeds.
+
+/** Integer `headingSteps` in `[0, 23]`. */
+export const headingStepsArb: fc.Arbitrary<number> = fc.integer({ min: 0, max: 23 });
+
+/** Explorer anywhere inside the bounds of `building`, with any heading step. */
+export const explorerIn = (building: Building): fc.Arbitrary<Explorer> =>
+  fc
+    .record({ position: pointIn(building.scene.bounds), headingSteps: headingStepsArb })
+    .map(({ position, headingSteps }) => ({ building, position, headingSteps }));
+
+/** Explorer in a generated building. */
+export const explorerArb: fc.Arbitrary<Explorer> = buildingArb.chain(explorerIn);
+
+const clampTo = (v: number, max: number): number => withoutNegativeZero(Math.min(max, Math.max(0, v)));
+
+function distanceToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+const NEAR_WALL_METERS = 1;
+const MAX_NEAR_WALLS = 4;
+
+/**
+ * Explorer with 1 to 4 extra walls that pass within 1 m of its position, so that blocked steps
+ * and slides are common. Each wall is centered within 1 m of the explorer at any angle and
+ * clamped to the bounds; the scene keeps at most 20 walls and passes `parseScene`.
+ */
+export const nearWallExplorerArb: fc.Arbitrary<Explorer> = sceneArb
+  .chain((scene) => {
+    const { width, height } = scene.bounds;
+    const nearWallArb = fc.record({
+      offset: numberIn(0, NEAR_WALL_METERS),
+      offsetAngle: numberIn(-Math.PI, Math.PI),
+      angle: numberIn(0, Math.PI),
+      halfLength: numberIn(0.05, 2),
+    });
+    // Spread evenly: pointIn favors the bounds' corners, where most steps end at the edge.
+    const spread = (max: number) => fc.integer({ min: 0, max: 2 ** 20 }).map((n) => (n / 2 ** 20) * max);
+    return fc.record({
+      position: fc.record({ x: spread(width), y: spread(height) }),
+      headingSteps: headingStepsArb,
+      near: fc.array(nearWallArb, { minLength: 1, maxLength: MAX_NEAR_WALLS }),
+    }).map(({ position, headingSteps, near }) => {
+      const walls = near.map((w, i) => {
+        const cx = position.x + w.offset * Math.cos(w.offsetAngle);
+        const cy = position.y + w.offset * Math.sin(w.offsetAngle);
+        const ux = w.halfLength * Math.cos(w.angle);
+        const uy = w.halfLength * Math.sin(w.angle);
+        return {
+          id: `near-wall-${i}`,
+          a: { x: clampTo(cx - ux, width), y: clampTo(cy - uy, height) },
+          b: { x: clampTo(cx + ux, width), y: clampTo(cy + uy, height) },
+        };
+      });
+      return { scene, position, headingSteps, walls };
+    });
+  })
+  .filter(({ position, walls }) =>
+    walls.every(
+      (w) =>
+        Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) >= SCENE_LIMITS.minWallLength &&
+        distanceToSegment(position, w.a, w.b) <= NEAR_WALL_METERS,
+    ),
+  )
+  .map(({ scene, position, headingSteps, walls }) => {
+    // A parsed Scene has no `format` or `version`; serializeScene writes the full document.
+    const candidate = JSON.parse(serializeScene(scene)) as Record<string, unknown>;
+    candidate['walls'] = [...scene.walls.slice(0, MAX_GENERATED_WALLS - walls.length), ...walls];
+    return { parsed: parseScene(JSON.parse(JSON.stringify(candidate))), position, headingSteps };
+  })
+  .filter((c): c is { parsed: Extract<ParseSceneResult, { ok: true }>; position: Vec2; headingSteps: number } => c.parsed.ok)
+  .map(({ parsed, position, headingSteps }) => ({
+    building: createBuilding(parsed.scene, 'Near walls', 0),
+    position,
+    headingSteps,
+  }));
+
+/** Explorers for step properties: half in generated buildings, half next to walls. */
+export const stepExplorerArb: fc.Arbitrary<Explorer> = fc.oneof(explorerArb, nearWallExplorerArb);
+
+/** Building with a listener inside its bounds. */
+export const buildingAndListenerArb: fc.Arbitrary<{ building: Building; listener: Listener }> = buildingArb.chain((building) =>
+  listenerIn(building.scene.bounds).map((listener) => ({ building, listener })),
+);
+
+/** Variant picker seed: the app's seed, or any unsigned 32-bit integer. */
+export const pickerSeedArb: fc.Arbitrary<number> = fc.oneof(
+  fc.constant(VARIANT_PICKER_SEED),
+  fc.integer({ min: 0, max: 0xffff_ffff }),
+);
