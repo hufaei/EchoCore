@@ -829,12 +829,12 @@ export const DUCK_3DB = 0.708;
 `composeGain(...factors)` clamps each factor to `[0, 1]` (`NaN` becomes 0) and multiplies, exactly as in SonarSight. Every cue gain sent to the engine is (R14.1):
 
 ```text
-gain = composeGain(spatialGain, LEVEL[sound], BUS[bus], intensity(bus, sound), snapshotFactor(bus, now), layerFactor, levelFactor)
+gain = composeGain(spatialGain, LEVEL[sound], BUS[bus], intensity(bus, sound), snapshotFactor(bus, now, active), layerFactor, levelFactor)
 ```
 
 `spatialGain` is `spatialize(...).gain` for world sounds or 1 for head-locked sounds; `intensity` is 0.5 for the `stinger` bus and the hunt sounds when reduced intensity is on, else 1; `layerFactor` is a per-use factor in `[0, 1]` (the moan's mode factor); `levelFactor` comes from the variant picker.
 
-A snapshot is `{ factors: Partial<Record<BusId, number>>, lowpassHz?: Partial<Record<BusId, number>>, inSeconds: 0.08, outSeconds: 0.3 }` (R13.6). `snapshotFactor(bus, now)` is the product over active snapshots of each one's ramped factor (a linear ramp from 1 to the factor over `inSeconds`, hold, a linear ramp back over `outSeconds`), so it stays in `[0, 1]`. A low-pass cap lowers the cue's `lowpassHz` to `min(cue.lowpassHz, cap)` for loops via `updateLoop` and for one-shots started while it holds.
+A snapshot is `{ factors: Partial<Record<BusId, number>>, lowpassHz?: Partial<Record<BusId, number>>, inSeconds: 0.08, outSeconds: 0.3 }` (R13.6). `snapshotFactor(bus, now, active)` is the product over the active snapshots `active` (each `{ id, startSeconds, releaseSeconds }`) of each one's ramped factor (a linear ramp from 1 to the factor over `inSeconds`, hold, a linear ramp back over `outSeconds`), so it stays in `[0, 1]`. A low-pass cap lowers the cue's `lowpassHz` to `min(cue.lowpassHz, cap)` for loops via `updateLoop` and for one-shots started while it holds.
 
 | Snapshot | Trigger and hold | Factors | Low-pass |
 | --- | --- | --- | --- |
@@ -847,8 +847,8 @@ The clap snapshot leaves the threat bus alone, so a clap never masks a wraith. T
 
 ### Cues
 
-- `headLockedCue(listener, gain, pitch)`: position 1 m ahead of the listener, `{ distance: 1, bearing: 0, pan: 0, gain, lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitch }` (as SonarSight's `headLockedSound`). For the clap, footsteps, throw, hunt tone, stingers, UI, and the ambience bed.
-- `worldCue(listener, point, scene, sound, picker)`: `s = spatialize(listener, point, wallsBetween(scene, listener.position, point), GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: pitchFactor }`. For world one-shots and wraith loops. The distance pitch of `spatialize` is not used here: it would pull pitched sounds (whispers on D3/F3/A3, moans) off the D minor key (R13.8), and `updateLoop` never changes a loop's playback rate, so a loop would keep the pitch of its start distance. Only echoes use the distance pitch: they keep `s.delaySeconds` and `s.pitchRatio * pitchFactor`, and use 0 walls.
+- `headLockedCue(gain, pitch)`, played at `aheadOf(listener)`, 1 m ahead of the listener: `{ distance: 1, bearing: 0, pan: 0, gain, lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitch }` (as SonarSight's `headLockedSound`). For the clap, footsteps, throw, hunt tone, stingers, UI, and the ambience bed.
+- `worldCue(listener, point, walls, soundId, mix, layerFactor, pitchFactor, levelFactor)`, with `walls = wallsBetween(scene, listener.position, point)` counted by the caller: `s = spatialize(listener, point, walls, GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: pitchFactor }`. For world one-shots and wraith loops. The distance pitch of `spatialize` is not used here: it would pull pitched sounds (whispers on D3/F3/A3, moans) off the D minor key (R13.8), and `updateLoop` never changes a loop's playback rate, so a loop would keep the pitch of its start distance. Only echoes use the distance pitch: they keep `s.delaySeconds` and `s.pitchRatio * pitchFactor`, and use 0 walls.
 - `VariantPicker.next(pool)` returns `{ variant, pitchFactor, levelFactor }` with the SonarSight contract: shuffle order without an immediate repeat, `pitchFactor` uniform within the pool's percent, `levelFactor = 10 ** (-u * 1.5 / 20)` (R13.2). Its RNG is `createRng(0xec40)`; the murmur scheduler uses `createRng(0xec41)`; synthesis uses `hashSeed(soundId) + variantIndex`. None of them is the simulation RNG (R13.10).
 
 ### Sound table
@@ -914,7 +914,7 @@ Notes:
 
 ### Synthesis adapter
 
-As in SonarSight: `synth/recipes.ts` holds each recipe as data; `synth/render.ts` renders every `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` from oscillator, seeded noise buffer-source, biquad filter, and gain nodes with scheduled envelopes, then scales to a peak of 0.5. The Shepard loop and the moans are rendered as sums of oscillators with scheduled frequency and gain curves. About 140 buffers are rendered (about 70 s of audio in total, under 15 MB of memory); nothing is fetched. Rendering starts on page load while the title is shown (R2.3) and reports progress for R2.4.
+As in SonarSight: `synth/recipes.ts` holds each recipe as data; `synth/render.ts` renders every `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` from oscillator, seeded noise buffer-source, biquad filter, and gain nodes with scheduled envelopes, then scales to a peak of 0.5. The moans are sums of oscillators with scheduled frequency and gain curves; the Shepard loop is summed in JS by phase accumulation, each voice starting at the phase the voice below reaches at the loop end, so its wrap is exact. Variants differ by seed in every layer: noise, filter centers, and timing, and for tonal layers partial levels, decay, onset, formant targets, and vibrato depth (never pitch). Loop layers have no attack or release (the engine fades loops); the seam crossfade is equal-power when the loop has noise and equal-gain for periodic tones. Loop ids name one sound each (`ambience:<floor>`, `moan:<wraith id>`, `hunt`, `doorGrind`). About 140 buffers are rendered (about 70 s of audio in total, under 15 MB of memory); nothing is fetched. Rendering starts on page load while the title is shown (R2.3) and reports progress for R2.4.
 
 ## Settings and progress
 
@@ -931,7 +931,7 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 - When storage throws (blocked, private mode, quota), settings live for the session and the settings screen and pause menu say "Settings will not be saved in this browser."
 - Volume (R14.3): `<input type="range" min="0" max="100" step="5">` labeled "Volume" with `aria-valuetext="<n> percent"`, on the title's settings screen and in the pause menu. On `input` it stores `String(value / 100)` (the gain, not the 0 to 100 slider value, so `parseVolume` reads it back) and calls `engine.setMasterGain(value / 100)` when the engine exists. `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound (R2.2).
 - Reduced intensity (R14.4) and sound captions are checkboxes in the same places.
-- Progress (R16.1): `isUnlocked(index, cleared)` is true for index 0 and for a level whose predecessor is cleared. `markCleared` adds the id once.
+- Progress (R16.1): `isUnlocked(index, orderedIds, cleared)` is true for index 0 and for a level whose predecessor is cleared. `markCleared` adds the id once.
 - No login, no server, no analytics (R14.6).
 
 ## Menus
