@@ -15,9 +15,9 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - `tsconfig.json` extends `../../tsconfig.base.json` with `module: "ESNext"`, `moduleResolution: "Bundler"`, `types: ["vite/client"]`, `noEmit: true`, and includes `src`, `test`, and `vite.config.ts`. `vite.config.ts` sets `base: "/EchoCore/sonar-sight/"`. If `apps/echo-crypt` already exists, match its tsconfig and Vite config instead, so the two apps stay alike.
     - App code imports the core only from `@jltnoorg/echocore`; no deep imports into `packages/core/src/**`.
     - _Requirements: R1.1, R1.2, R1.3, R1.4_
-  - [ ] 1.2 Shared scaffold, only if EchoCrypt group 1 has not landed
-    - EchoCrypt group 1 (its scaffold) creates `.github/workflows/pages.yml`, `site/index.html`, and the root typecheck and test order fix. If those exist on the working branch, skip this task and say so in the report.
-    - Otherwise do that work here, exactly as the shared conventions describe: root `typecheck` = `pnpm --filter @jltnoorg/echocore build && pnpm -r typecheck` and `test` = `pnpm --filter @jltnoorg/echocore build && pnpm -r test`; `pages.yml` on push to `main` and manual dispatch, building the core and each app that exists (so it works whichever app lands first), with `pages: write` and `id-token: write`, environment `github-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`; `site/index.html` as one static page with inline CSS, Kiroween flavor, a subtle pulse ring that respects `prefers-reduced-motion`, two sentences about EchoCore, and links to both apps and the repository, with EchoCrypt shown as "coming soon". The EchoCrypt scaffold task then only adds its own build-and-copy step and its landing link.
+  - [ ] 1.2 Shared scaffold
+    - By owner decision, SonarSight does not wait for EchoCrypt: this branch creates the shared scaffold itself, and conflicts with the EchoCrypt branch are resolved at merge time. If the files already exist on the working branch, keep them and change only what this task needs.
+    - Do the work exactly as the shared conventions describe: root `typecheck` = `pnpm --filter @jltnoorg/echocore build && pnpm -r typecheck` and `test` = `pnpm --filter @jltnoorg/echocore build && pnpm -r test`; the generic `pages.yml` on push to `main` and manual dispatch (`pnpm install --frozen-lockfile`, `pnpm build`, copy each `apps/<app>/dist` that exists to `_site/<app>/`), with `pages: write` and `id-token: write`, environment `github-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`; `site/index.html` as one static page with inline CSS, Kiroween flavor, a subtle pulse ring that respects `prefers-reduced-motion`, two sentences about EchoCore, and links to both apps and the repository, with EchoCrypt shown as "coming soon". `.kiro/steering/structure.md`: add `site/` and `.github/workflows/pages.yml` to the tree.
     - _Requirements: R1.3, R1.5, R1.6_
   - [ ] 1.3 Implement `text.ts` test-first as the smoke test
     - Write `test/text.test.ts` first (the `text` row of the design's example tests) and confirm it fails against a stub that returns its input.
@@ -30,9 +30,9 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - `pagehide` stops the frame loop and disposes the engine (the renderer is added in group 3).
     - Create one `announce(text, priority)` function in `main.ts` that sets the panel's Last line and writes to the matching live region; group 5 puts the throttle behind it without changing its callers.
     - _Requirements: R2.1, R2.2, R2.4, R2.5, R11.1, R14.1, R14.9_
-  - [ ] 1.5 Pages build step and landing link
-    - Add a step to `.github/workflows/pages.yml` that builds SonarSight and copies `apps/sonar-sight/dist` to `_site/sonar-sight/`.
-    - In `site/index.html`, change the SonarSight card from "coming soon" to a link to `sonar-sight/`.
+  - [ ] 1.5 Landing link
+    - The generic `pages.yml` already copies `apps/sonar-sight/dist` to `_site/sonar-sight/` once the app exists, so no workflow step is added.
+    - In `site/index.html`, the SonarSight card is a link to `sonar-sight/` (when 1.2 created the page in this branch, it is a link from the start).
     - _Requirements: R1.5, R1.6_
   - [ ] 1.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and `apps/sonar-sight/dist` exists with asset URLs under `/EchoCore/sonar-sight/`
 
@@ -102,8 +102,8 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
   - [ ] 3.9 Wire the explorer: keys, movement, ping, sweep, and the frame loop
     - Key handling through `resolveKey` with the context rule, `preventDefault` for resolved commands, and `acceptRepeat` for held arrows.
     - Steps and turns: `setListener` and `setView` with the same listener in the next frame; panel updates; turn and blocked-step announcements; the bump flash as an accent direction cue for 0.4 s.
-    - Ping and sweep: the busy rule; `sonar.pulse` for a ping at once and for each sweep sector at its start time from the frame loop; reveals passed to the overlay; a move, turn, or load cancels the sectors that have not started. Sounds are handed to the audio adapter in 4.4.
-    - Create the sonar renderer with `pixelsPerMeter: 24 * dpr`, `pulseSpeed: PULSE_SPEED`, color `#00e5ff`; `loadBuilding` disposes and recreates it and clears remembered markers; `pagehide` disposes it.
+    - Ping and sweep: the busy rule; `sonar.pulse` for a ping at once, and for each sweep sector once in the first frame with `now >= start` (never early except on a cancel), recording that frame's time as the sector's actual pulse time; reveals passed to the overlay with their actual pulse time; a move or turn pulses at once every handed-over sector that has not pulsed yet and drops the sectors that have not been handed over, and a load drops every remaining sector, per the cancel rule in the design's "Sweep". Sounds are handed to the audio adapter in 4.4.
+    - Read `prefers-reduced-motion` once at startup. Create the sonar renderer with `pixelsPerMeter: 24 * dpr`, `pulseSpeed: PULSE_SPEED`, color `#00e5ff`, and that `reducedMotion` value on every creation; the overlay fade uses the same value; `loadBuilding` disposes and recreates it and clears remembered markers; `pagehide` disposes it.
     - _Requirements: R3.4, R6.4, R6.5, R6.8, R6.9, R7.2, R7.4, R8.3, R8.4, R14.5_
   - [ ] 3.10 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
@@ -124,7 +124,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - _Requirements: R2.4, R15.1, R15.4_
   - [ ] 4.4 Implement the audio adapter `audio.ts` and one-shot playback
     - Own the engine; play `SoundRequest`s; become no-ops when audio is unavailable; call `resume()` on the next handled key when the context is still suspended.
-    - Play the ping and its echoes in the same frame as the pulse; hand each sweep echo over within 0.05 s of its start with `delaySeconds = max(0, start - now)`; play `step`, `bump` (from the step target, `ECHO_TUNING`, delay 0), `sweepStart`, `uiTick`, `error` on failed imports, and the `start` chime after Start. Record each ping or sweep interval as the ducking snapshot.
+    - Play the ping and its echoes in the same frame as the pulse; hand each sweep echo over within 0.05 s of its start with `delaySeconds = max(0, start - now)`, separately from the sector's pulse (3.9); play `step`, `bump` (from the step target, `ECHO_TUNING`, delay 0), `sweepStart`, `uiTick`, `error` on failed imports, and the `start` chime after Start. Record each ping or sweep interval as the ducking snapshot.
     - _Requirements: R2.3, R2.4, R6.4, R6.5, R7.1, R7.3, R8.1, R8.2, R15.2, R15.7_
   - [ ] 4.5 Write the beacon tests
     - `test/beacons.property.test.ts`: Property 7, with a fake engine that applies the actions.
@@ -198,7 +198,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - The blind-test results from 6.4, stating plainly who tested and how many passed.
     - _Requirements: R5.1 to R5.6, R16.3_
   - [ ] 7.3 Docs in sync
-    - Use the `jl-doc-steward` skill. Root `README.md`: status line and the live SonarSight link. `.kiro/steering/structure.md`: add `site/` and `.github/workflows/pages.yml` only if EchoCrypt's scaffold has not already done so. Docs describe what the code does today.
+    - Use the `jl-doc-steward` skill. Root `README.md`: status line and the live SonarSight link. `.kiro/steering/structure.md` already lists `site/` and `.github/workflows/pages.yml` (task 1.2); check it still matches. Docs describe what the code does today.
     - _Requirements: R1.5, R1.6_
   - [ ] 7.4 Tag vocabulary note for `echocore-map-scout`
     - Document the "SonarSight scene tags v1" vocabulary (`exit`, `escalator`, `hazard`, `label:<text>` up to 26 characters, exact lowercase, priority `hazard`, `exit`, `escalator`) in the app README, as the contract for `echocore-map-scout`. In `packages/core/README.md` add only one sentence near the scene format: the core treats tags as opaque strings, and apps define their own vocabularies, for example SonarSight (an absolute GitHub link to the app README section, because the core README ships to npm). The `.echocore.json` format itself is unchanged.
@@ -209,13 +209,14 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
 
 - Tests come first on purpose. The dependency graph schedules each test task before its implementation task, and each test-first pair leaves failing tests until its implementation lands.
 - The graph lists only incomplete leaf tasks. Checkpoint tasks are never listed because they gate a group rather than produce code.
-- Parallel work with EchoCrypt: SonarSight group 1 shares the scaffold with EchoCrypt group 1 (root scripts, `pages.yml`, `site/index.html`). Whichever lands first does the shared work (task 1.2), and the other only adds its own build step and landing link; the two must not edit `pages.yml` or `site/index.html` at the same time. SonarSight groups 2 to 5 do not depend on EchoCrypt beyond that shared scaffold and can run in parallel with any EchoCrypt group. Task 6.3's split-screen shot and task 7.1's deployment item need EchoCrypt deployable.
+- Parallel work with EchoCrypt: SonarSight group 1 shares the scaffold with EchoCrypt group 1 (root scripts, `pages.yml`, `site/index.html`). By owner decision the two branches do not wait for each other: each creates the shared scaffold (task 1.2), the generic `pages.yml` keeps the two copies alike, and the conflicts in the root `package.json`, `pnpm-lock.yaml`, `pages.yml`, `site/index.html`, and `structure.md` are resolved at merge time. SonarSight groups 2 to 5 do not depend on EchoCrypt beyond that shared scaffold and can run in parallel with any EchoCrypt group. Task 6.3's split-screen shot and task 7.1's deployment item need EchoCrypt deployable.
 - If `apps/echo-crypt` already exists when task 1.1 runs, the two apps' `tsconfig.json` and `vite.config.ts` match. App sound and synthesis code is not shared with EchoCrypt; the duplication is accepted (shared conventions).
 - Group 3 holds the pure cue chain (`rng`, `variants`, `scale`, `composeGain`, `cues`) because the sonar plans return sound requests. Group 4 renders the variant pools into buffers, adds the ducking snapshot, and plays every sound. Between groups 3 and 4 the app is silent but fully visual.
 - Property 8 has one test file, `test/gains.property.test.ts`, created in 3.6 and extended in 4.1 and 4.5, so it stays one property test as `testing.md` requires.
 - The design names task 5.3 for the contrast measurement, task 6.1 for the listening pass, and task 7.2 for the app README; the numbering above keeps those references valid.
 - Owner tasks: 6.1, 6.3, 6.4, and the browser and screen reader items of 7.1 need the owner (headphones, testers, screen readers). Agents prepare the build and the report templates and never start the dev server.
 - App code imports only from `@jltnoorg/echocore`. A gap in the core API or the `.echocore.json` format found during this plan goes to the `core-sdk` spec first (`workflow.md`); this plan changes neither.
+- Deferred by owner decision: group 6 and tasks 7.1, 7.3, and 7.4 wait for a later polish step, after the first pull request is merged and the owner has collected tester feedback. Task 7.2 is done in the first pull request without the blind-test results, which are added after 6.4.
 - Mode A (hearing a chart) is out of scope. It is a P2 stretch goal and gets its own spec later, after both P0 apps are deployed (ADR-0002).
 
 ## Task Dependency Graph
