@@ -21,6 +21,9 @@ EchoCore/
 ├── apps/
 │   ├── sonar-sight/     # sonar-sight (private, unpublished)
 │   └── echo-crypt/      # echo-crypt (private, unpublished)
+├── site/                # GitHub Pages landing page (one static index.html)
+├── .github/
+│   └── workflows/       # ci.yml, publish.yml, pages.yml (Pages deployment)
 ├── docs/                # architecture notes and ADRs
 ├── licenses/            # third-party license copies
 ├── README.md

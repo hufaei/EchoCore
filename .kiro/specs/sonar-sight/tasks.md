@@ -8,33 +8,33 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
 
 ## Tasks
 
-- [ ] 1. Scaffold and deployment
-  - [ ] 1.1 Create the `sonar-sight` app package
+- [x] 1. Scaffold and deployment
+  - [x] 1.1 Create the `sonar-sight` app package
     - `apps/sonar-sight/package.json`: name `sonar-sight`, `private: true`, `type: "module"`, dependency `"@jltnoorg/echocore": "workspace:^"`, dev dependencies `vite`, `typescript`, `vitest`, `fast-check` at the versions already locked in the workspace. No other dependency.
     - Scripts per the shared conventions: `dev` = `vite`, `build` = `tsc --noEmit && vite build`, `typecheck` = `tsc --noEmit`, `test` = `vitest --run`. Agents never run `dev`.
     - `tsconfig.json` extends `../../tsconfig.base.json` with `module: "ESNext"`, `moduleResolution: "Bundler"`, `types: ["vite/client"]`, `noEmit: true`, and includes `src`, `test`, and `vite.config.ts`. `vite.config.ts` sets `base: "/EchoCore/sonar-sight/"`. If `apps/echo-crypt` already exists, match its tsconfig and Vite config instead, so the two apps stay alike.
     - App code imports the core only from `@jltnoorg/echocore`; no deep imports into `packages/core/src/**`.
     - _Requirements: R1.1, R1.2, R1.3, R1.4_
-  - [ ] 1.2 Shared scaffold
+  - [x] 1.2 Shared scaffold
     - By owner decision, SonarSight does not wait for EchoCrypt: this branch creates the shared scaffold itself, and conflicts with the EchoCrypt branch are resolved at merge time. If the files already exist on the working branch, keep them and change only what this task needs.
     - Do the work exactly as the shared conventions describe: root `typecheck` = `pnpm --filter @jltnoorg/echocore build && pnpm -r typecheck` and `test` = `pnpm --filter @jltnoorg/echocore build && pnpm -r test`; the generic `pages.yml` on push to `main` and manual dispatch (`pnpm install --frozen-lockfile`, `pnpm build`, copy each `apps/<app>/dist` that exists to `_site/<app>/`), with `pages: write` and `id-token: write`, environment `github-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`; `site/index.html` as one static page with inline CSS, Kiroween flavor, a subtle pulse ring that respects `prefers-reduced-motion`, two sentences about EchoCore, and links to both apps and the repository, with EchoCrypt shown as "coming soon". `.kiro/steering/structure.md`: add `site/` and `.github/workflows/pages.yml` to the tree.
     - _Requirements: R1.3, R1.5, R1.6_
-  - [ ] 1.3 Implement `text.ts` test-first as the smoke test
+  - [x] 1.3 Implement `text.ts` test-first as the smoke test
     - Write `test/text.test.ts` first (the `text` row of the design's example tests) and confirm it fails against a stub that returns its input.
     - Implement `cleanText(raw, maxLength)` and `plural` per the design ("Scene tag vocabulary"): remove C0 and C1 controls and bidirectional controls, collapse whitespace, trim, truncate to `maxLength - 1` UTF-16 code units plus `…`.
     - _Requirements: R4.8_
-  - [ ] 1.4 Deployable shell with the headphones notice and Start
+  - [x] 1.4 Deployable shell with the headphones notice and Start
     - `index.html`, `src/style.css`, `src/main.ts`, and `src/ui.ts` per the design ("Screen layout and focus order", "Visual design"): the CSS grid with header, explorer, 300 px side panel (260 px below 1100 px), and footer key hints; the color tokens and fonts; the explorer `<div tabindex="0" role="application">` with its accessible name holding two stacked `aria-hidden` canvases; the side panel `<dl>`; two visually hidden live regions at the end of `<body>`.
     - The start notice is a modal `<dialog>` opened on load: it recommends headphones and a low starting volume, says SonarSight is a familiarization tool and not a navigation aid, and has a focused Start button; its `cancel` event is prevented.
     - The Start handler is the only place that calls `createAudioEngine`. On failure it announces "audio unavailable" (design table) assertively and continues without sound. After Start, focus moves to the explorer.
     - `pagehide` stops the frame loop and disposes the engine (the renderer is added in group 3).
     - Create one `announce(text, priority)` function in `main.ts` that sets the panel's Last line and writes to the matching live region; group 5 puts the throttle behind it without changing its callers.
     - _Requirements: R2.1, R2.2, R2.4, R2.5, R11.1, R14.1, R14.9_
-  - [ ] 1.5 Landing link
+  - [x] 1.5 Landing link
     - The generic `pages.yml` already copies `apps/sonar-sight/dist` to `_site/sonar-sight/` once the app exists, so no workflow step is added.
     - In `site/index.html`, the SonarSight card is a link to `sonar-sight/` (when 1.2 created the page in this branch, it is a link from the start).
     - _Requirements: R1.5, R1.6_
-  - [ ] 1.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and `apps/sonar-sight/dist` exists with asset URLs under `/EchoCore/sonar-sight/`
+  - [x] 1.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and `apps/sonar-sight/dist` exists with asset URLs under `/EchoCore/sonar-sight/`
 
 - [ ] 2. Scene loading, sample buildings, and import
   - [ ] 2.1 Write the tag and building tests

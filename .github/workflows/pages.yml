@@ -1,0 +1,63 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a running deployment is allowed to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # No version input: the action reads `packageManager` from the root package.json.
+      - uses: pnpm/action-setup@v6
+      # After pnpm/action-setup, because `cache: pnpm` needs pnpm on PATH.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Generic on purpose: every app build that exists is published under its own path,
+      # and an app without a dist is skipped, so no app adds its own step here.
+      - name: Assemble _site
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/index.html
+          for app in echo-crypt sonar-sight; do
+            if [ -d "apps/$app/dist" ]; then
+              cp -r "apps/$app/dist" "_site/$app"
+            else
+              echo "Skipping $app: apps/$app/dist not found"
+            fi
+          done
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    # Only the deploy job, which runs no third-party build code, may write to Pages.
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
