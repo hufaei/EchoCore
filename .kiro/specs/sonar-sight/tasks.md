@@ -145,28 +145,28 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - _Requirements: R2.3, R12.8, R15.8_
   - [x] 4.9 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 5. Accessibility: words, announcements, keyboard, and blackout
-  - [ ] 5.1 Write the words, where-am-i, announcer, and help tests
+- [x] 5. Accessibility: words, announcements, keyboard, and blackout
+  - [x] 5.1 Write the words, where-am-i, announcer, and help tests
     - `test/words.property.test.ts`: Property 1. `test/announcer.property.test.ts`: Property 2.
     - `test/words.test.ts`, `test/where-am-i.test.ts` (including the two expected texts at the sample starts), `test/announcer.test.ts`, and `test/help.test.ts`: the matching rows of the example tests.
     - _Requirements: R10.1 to R10.7, R11.3, R11.4, R11.5, R12.4_
     - _Properties: 1, 2_
-  - [ ] 5.2 Implement `words.ts`, `where-am-i.ts`, `announcer.ts`, and `help.ts`
+  - [x] 5.2 Implement `words.ts`, `where-am-i.ts`, `announcer.ts`, and `help.ts`
     - Per "Words and where am I", "Announcements", and "Help panel content". `helpModel()` is generated from `KEY_BINDINGS` plus the Tab row, so the help and the key handler cannot drift apart.
     - If an expected sample text in 5.1 disagrees with the geometry, stop and raise it with the owner; do not edit the expectation to match the code.
     - _Requirements: R10.1 to R10.7, R11.3, R11.4, R11.5, R12.4_
-  - [ ] 5.3 Focus, blackout, and contrast
+  - [x] 5.3 Focus, blackout, and contrast
     - Focus ring `2px solid var(--accent)` with offset on every focusable element; DOM focus order Help, explorer, Clinic lobby, Subway concourse, Import scene file, Volume, Dismiss; no keyboard trap.
-    - Blackout overlay per "Blackout": `aria-hidden`, `pointer-events: none`, not focusable, only `Blackout on (B)`; dialogs in the top layer above it; side panel and live regions stay in the accessibility tree; B with `toggleOn` or `toggleOff` and the announcement; off on every load and never persisted.
+    - Blackout overlay per "Blackout": `aria-hidden`, `pointer-events: none`, not focusable, only `Blackout on (B)`; dialogs in the top layer above it; side panel and live regions stay in the accessibility tree; B with `toggleOn` or `toggleOff` and the announcement; off on every page load (a building load keeps it) and never persisted.
     - Measure the token contrasts (text, muted, accent, borders, focus ring on `--bg` and `--surface`) with a contrast tool and record the ratios in the report; adjust a token if it misses WCAG 2.2 AA.
     - _Requirements: R12.6, R12.7, R13.1 to R13.6, R14.7_
-  - [ ] 5.4 Announcements, where am I, and the help dialog
-    - Put the throttle behind `announce`: `submit` on every call (the panel's Last line updates at once), `tick` in the frame loop, emitted text written to its region by clearing it and setting the text in the next animation frame. Import failures, "audio unavailable", and sample failures are assertive; the rest polite. Accepted steps, pings, and sweep sectors are not announced.
+  - [x] 5.4 Announcements, where am I, and the help dialog
+    - Put the throttle behind `announce`: `submit` on every call (the panel's Last line updates at once), `tick` in the frame loop, emitted text written to its region by clearing it and setting the text 50 ms later (design, "Announcements"); no tick while the help dialog is open, because the modal makes the regions inert. Import failures, "audio unavailable", and sample failures are assertive; the rest polite. Accepted steps, pings, and sweep sectors are not announced.
     - Building-loaded and import-succeeded texts with `plural`, per the design table.
     - W plays `whereAmI` and announces `whereAmI(building, listener)`.
     - `?` and the Help button open the help `<dialog>` with `showModal()`, focus its heading, and return focus on close; Esc outside a dialog closes the Import problems panel.
     - _Requirements: R10.1, R11.1, R11.2, R11.5, R11.6, R11.7, R12.2, R12.4, R12.5_
-  - [ ] 5.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 5.5 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 6. Showcase polish
   - [ ] 6.1 Owner listening pass

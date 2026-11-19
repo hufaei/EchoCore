@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { SCENE_LIMITS, normalizeAngle, parseScene, serializeScene } from '@jltnoorg/echocore';
 import type { Listener, ParseSceneResult, Scene, Vec2 } from '@jltnoorg/echocore';
 import { createBuilding } from '../src/building.js';
+import type { Priority } from '../src/announcer.js';
 import type { Building } from '../src/building.js';
 import { VARIANT_PICKER_SEED } from '../src/config.js';
 import type { Snapshot } from '../src/mixer.js';
@@ -250,4 +251,68 @@ export const snapshotAndTimeArb: fc.Arbitrary<{ snapshot: Snapshot; time: number
     { arbitrary: appTimeArb, weight: 1 },
   );
   return time.map((t) => ({ snapshot, time: t }));
+});
+
+// Group 5: bearing words and the announcement throttle.
+
+/** Distance from the listener to a point, in `[1e-3, 500]` meters. */
+export const pointDistanceArb: fc.Arbitrary<number> = numberIn(1e-3, 500);
+
+const BEARING_STEPS = 2 ** 30;
+
+/** The edges of the bearing-word bands, in radians. */
+export const BEARING_BAND_EDGES: readonly number[] = [
+  0,
+  Math.PI / 12, -Math.PI / 12,
+  (3 * Math.PI) / 8, (-3 * Math.PI) / 8,
+  (5 * Math.PI) / 8, (-5 * Math.PI) / 8,
+  (11 * Math.PI) / 12, (-11 * Math.PI) / 12,
+  Math.PI,
+];
+
+/**
+ * Bearing in radians: uniform on `(-PI, PI]`, or a band edge exactly or plus or minus `1e-12`.
+ * The uniform branch maps `n` in `[1, 2^30]` to `-PI + n * (2 * PI / 2^30)`, so `PI` itself is reachable.
+ */
+export const bearingArb: fc.Arbitrary<number> = fc.oneof(
+  fc.integer({ min: 1, max: BEARING_STEPS }).map((n) => -Math.PI + n * ((2 * Math.PI) / BEARING_STEPS)),
+  fc.tuple(fc.constantFrom(...BEARING_BAND_EDGES), fc.constantFrom(-1e-12, 0, 1e-12)).map(([edge, offset]) => edge + offset),
+);
+
+/** One call to the throttle, `gapSeconds` after the previous call. */
+export type ThrottleOp =
+  | { readonly type: 'submit'; readonly gapSeconds: number; readonly text: string; readonly priority: Priority }
+  | { readonly type: 'tick'; readonly gapSeconds: number };
+
+// Times sit on a 2^-10 s grid so that every sum, including the final `last + 1.0`, is exact. On
+// arbitrary doubles `(t + 1.0) - t` can be `0.9999999999999999` (t = 0.5 + 2^-53), which would make
+// the drain clause of Property 2 fail for a correct throttle. Raised with the owner in task 5.1.
+const TIME_GRID_SECONDS = 2 ** -10;
+const onGrid = (n: number): number => n * TIME_GRID_SECONDS;
+
+/** Gap between calls in `[0, 3]` s: bursts at 0, any grid value, and grid values next to the intervals. */
+export const throttleGapArb: fc.Arbitrary<number> = fc.oneof(
+  { arbitrary: fc.constant(0), weight: 2 },
+  { arbitrary: fc.integer({ min: 0, max: 3 * 1024 }).map(onGrid), weight: 3 },
+  // 819/1024 and 820/1024 bracket 0.8 s; 1024/1024 is exactly 1.0 s.
+  { arbitrary: fc.constantFrom(819, 820, 1023, 1024).map(onGrid), weight: 1 },
+);
+
+// A small pool so that identical texts follow each other.
+const THROTTLE_TEXTS = ['Facing North, 0 degrees.', 'Beacons on.', 'Volume 50 percent.'] as const;
+
+const throttleOpArb: fc.Arbitrary<ThrottleOp> = fc.oneof(
+  fc.record({
+    type: fc.constant('submit' as const),
+    gapSeconds: throttleGapArb,
+    text: fc.constantFrom(...THROTTLE_TEXTS),
+    priority: fc.constantFrom<Priority>('polite', 'assertive'),
+  }),
+  fc.record({ type: fc.constant('tick' as const), gapSeconds: throttleGapArb }),
+);
+
+/** A start time in `[0, 1e4]` s on the grid and up to 200 throttle calls. */
+export const throttleScriptArb: fc.Arbitrary<{ startSeconds: number; ops: ThrottleOp[] }> = fc.record({
+  startSeconds: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 1e4 * 1024 }).map(onGrid)),
+  ops: fc.oneof(fc.array(throttleOpArb, { maxLength: 200 }), fc.array(throttleOpArb, { maxLength: 200, size: 'max' })),
 });

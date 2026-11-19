@@ -40,8 +40,12 @@ import { parseStoredVolume, stepVolume, VOLUME_KEY } from './settings.js';
 import type { SoundId } from './synth/recipes.js';
 import { renderSoundBank, type SoundBank } from './synth/render.js';
 import { cleanText, plural } from './text.js';
-import { getShell } from './ui.js';
+import { createThrottle, submit, tick, type Announcement, type Priority, type ThrottleState } from './announcer.js';
+import { helpModel } from './help.js';
+import { getShell, renderHelp } from './ui.js';
 import { createVariantPicker } from './variants.js';
+import { whereAmI } from './where-am-i.js';
+import { compassDegrees, compassName, formatHeading, formatPosition } from './words.js';
 
 const REPEAT_GAP_MS = 50;
 /** Color of the beacon edge cues: `--text`, so they stay apart from the cyan sonar and bump flash. */
@@ -107,6 +111,11 @@ let bump: BumpFlash | null = null;
 let lastStepSeconds = -Infinity;
 let lastTurnSeconds = -Infinity;
 let beaconsOn = true;
+/** Off on every page load and never persisted (R13.5); a building load leaves it as it is. */
+let blackoutOn = false;
+let throttle: ThrottleState = createThrottle();
+/** The element that had focus when the help dialog opened; it gets focus back on close. */
+let helpOpener: Element | null = null;
 let driver: BeaconDriver = createBeaconDriver();
 /** The current building's beacon landmarks by loop id. */
 let beaconLandmarks = new Map<string, Landmark>();
@@ -123,30 +132,43 @@ const CLINIC: Sample = { button: ui.sampleClinic, name: 'Clinic lobby', text: cl
 const SUBWAY: Sample = { button: ui.sampleSubway, name: 'Subway concourse', text: subwayText };
 const SAMPLES = [CLINIC, SUBWAY];
 
-/** Shows `text` as the panel's Last line and speaks it through the live region for `priority`. */
-function announce(text: string, priority: 'polite' | 'assertive'): void {
-  ui.status.last.textContent = text;
-  const region = priority === 'polite' ? ui.politeRegion : ui.assertiveRegion;
-  // Clearing first and writing next frame makes a screen reader repeat identical text (R11.5).
+/** Writes an emitted announcement to the live region for its priority. */
+function speak(announcement: Announcement): void {
+  const region = announcement.priority === 'polite' ? ui.politeRegion : ui.assertiveRegion;
+  // Clearing first and writing later makes a screen reader repeat identical text (R11.5).
   region.textContent = '';
   // A timeout, not the next animation frame: Chrome may build its accessibility tree after
-  // rAF callbacks, so the empty state would never reach the screen reader.
+  // rAF callbacks, so the empty state would never reach the screen reader. The throttle keeps
+  // emissions on one region at least 0.8 s apart, so two writes never overlap.
   window.setTimeout(() => {
-    region.textContent = text;
+    region.textContent = announcement.text;
   }, REPEAT_GAP_MS);
 }
 
-// Placeholder until group 5 adds formatHeading: the compass bearing in whole degrees, north 0, east 90.
-function facingText(heading: number): string {
-  const degrees = Math.round(((heading + Math.PI / 2) * 180) / Math.PI);
-  return `${((degrees % 360) + 360) % 360} degrees`;
+function applyThrottle(result: { readonly state: ThrottleState; readonly emitted: readonly Announcement[] }): void {
+  throttle = result.state;
+  for (const announcement of result.emitted) speak(announcement);
+}
+
+/**
+ * Shows `text` as the panel's Last line at once (R11.6) and hands it to the throttle, which speaks
+ * it now or from a later frame's `tick` (latest wins per priority).
+ */
+function announce(text: string, priority: Priority): void {
+  ui.status.last.textContent = text;
+  applyThrottle(submit(throttle, performance.now() / 1000, text, priority));
+}
+
+/** The panel's Facing value, for example `North-east 045°`. */
+function panelFacing(heading: number): string {
+  return `${compassName(heading)} ${String(compassDegrees(heading)).padStart(3, '0')}°`;
 }
 
 /** The "Building loaded" announcement, after `firstSentence`. */
 function loadedText(next: Building, firstSentence: string): string {
   const beacons = next.landmarks.filter((landmark) => landmark.kind !== null).length;
   return (
-    `${firstSentence} Facing ${facingText(next.start.heading)}. ` +
+    `${firstSentence} Facing ${formatHeading(next.start.heading)}. ` +
     `${plural(next.landmarks.length, 'landmark')}, ${plural(beacons, 'beacon')}. ` +
     'Press W for where am I, or question mark for help.'
   );
@@ -276,8 +298,8 @@ function updateBeaconLoops(now: number, current: Building, who: Listener): Direc
 function updatePanelPose(): void {
   if (explorer === null) return;
   const { position } = explorer;
-  ui.status.position.textContent = `${position.x.toFixed(1)}, ${position.y.toFixed(1)}`;
-  ui.status.facing.textContent = facingText(headingOf(explorer));
+  ui.status.position.textContent = formatPosition(position);
+  ui.status.facing.textContent = panelFacing(headingOf(explorer));
 }
 
 /** Gives the engine and the renderer the same listener object (R6.9). */
@@ -417,8 +439,37 @@ function turnCommand(steps: number, now: number): void {
   if (explorer === null) return;
   const next = turn(explorer, steps);
   poseChanged(next, now);
-  // Group 5 swaps the placeholder for formatHeading.
-  announce(`Facing ${facingText(headingOf(next))}.`, 'polite');
+  announce(`Facing ${formatHeading(headingOf(next))}.`, 'polite');
+}
+
+function whereAmICommand(): void {
+  if (building === null || listener === null) return;
+  playUi('whereAmI');
+  announce(whereAmI(building, listener), 'polite');
+}
+
+function toggleBlackout(): void {
+  blackoutOn = !blackoutOn;
+  ui.blackout.hidden = !blackoutOn;
+  playUi(blackoutOn ? 'toggleOn' : 'toggleOff');
+  announce(blackoutOn ? 'Blackout on. Sound and keys still work. Press B to turn it off.' : 'Blackout off.', 'polite');
+}
+
+/** Opens the help dialog and moves focus to its heading (design "Help panel content"). */
+function openHelp(): void {
+  if (ui.helpDialog.open) return;
+  helpOpener = document.activeElement;
+  ui.helpDialog.showModal();
+  ui.helpTitle.focus();
+  playUi('uiTick');
+}
+
+/** Hides the Import problems panel; `moveFocus` says focus was inside it and must not be lost. */
+function closeImportProblems(moveFocus: boolean): void {
+  ui.importProblems.hidden = true;
+  playUi('uiTick');
+  // The Import button is the control the panel belongs to.
+  if (moveFocus) ui.importButton.focus();
 }
 
 function dispatch(command: Command, repeat: boolean, now: number): void {
@@ -445,19 +496,25 @@ function dispatch(command: Command, repeat: boolean, now: number): void {
     case 'volume':
       volumeCommand(command.delta);
       return;
-    // Group 5 (tasks 5.3 and 5.4) wires where am I, blackout, help, and close.
     case 'whereAmI':
+      whereAmICommand();
+      return;
     case 'blackout':
+      toggleBlackout();
+      return;
     case 'help':
+      openHelp();
+      return;
     case 'close':
+      // Esc inside the help dialog never gets here: the dialog context resolves no keys.
+      if (!ui.importProblems.hidden) closeImportProblems(ui.importProblems.contains(document.activeElement));
       return;
   }
 }
 
 /** The key context rule of the design's "Keyboard" section. */
 function keyContext(): KeyContext {
-  // Group 5 adds the help dialog here.
-  if (ui.startNotice.open) return 'dialog';
+  if (ui.startNotice.open || ui.helpDialog.open) return 'dialog';
   const active = document.activeElement;
   return active === null || active === ui.explorer || active === document.body ? 'explorer' : 'page';
 }
@@ -558,8 +615,11 @@ function bumpCue(now: number): DirectionCue | null {
 /** Design "Startup, frame loop, and teardown", step 4. */
 function frame(): void {
   frameId = requestAnimationFrame(frame);
-  if (building === null || listener === null) return;
   const now = performance.now() / 1000;
+  // Before the building check, so a pending "audio unavailable" or sample failure still gets out.
+  // Not while help is open: the modal makes the live regions inert, so the text waits for the close.
+  if (!ui.helpDialog.open) applyThrottle(tick(throttle, now));
+  if (building === null || listener === null) return;
   if (viewDirty) syncView();
   advanceSweep(now);
   const cues = updateBeaconLoops(now, building, listener);
@@ -617,21 +677,33 @@ ui.importInput.addEventListener('change', () => {
   ui.importInput.value = '';
   if (file !== undefined) void openFile(file, false);
 });
-ui.importDismiss.addEventListener('click', () => {
-  ui.importProblems.hidden = true;
+// Dismiss had focus (or was clicked) and is now hidden, so focus moves on.
+ui.importDismiss.addEventListener('click', () => closeImportProblems(true));
+
+ui.helpButton.addEventListener('click', openHelp);
+ui.helpClose.addEventListener('click', () => ui.helpDialog.close());
+// One handler for Close and Esc: the native dialog fires `close` for both.
+ui.helpDialog.addEventListener('close', () => {
   playUi('uiTick');
-  // Dismiss had focus and is now hidden; the Import button is the control the panel belongs to.
-  ui.importButton.focus();
+  const opener = helpOpener;
+  helpOpener = null;
+  // Focus on the body means the explorer context, so the explorer is the useful place to return to.
+  if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+  else ui.explorer.focus();
 });
 // Without preventDefault on both events, the browser opens a dropped file and leaves the app.
 window.addEventListener('dragover', (event) => event.preventDefault());
 window.addEventListener('drop', (event) => {
   event.preventDefault();
+  // Behind a modal its outcome could be neither seen nor heard.
+  if (ui.helpDialog.open || ui.startNotice.open) return;
   const files = event.dataTransfer?.files;
   const file = files?.[0];
   if (files === undefined || file === undefined) return;
   void openFile(file, files.length > 1);
 });
+
+renderHelp(ui.helpContent, helpModel());
 
 ui.startNotice.addEventListener('cancel', (event) => event.preventDefault());
 // Chrome ignores a prevented cancel on a repeated Esc without user activation; Start stays the only way on.

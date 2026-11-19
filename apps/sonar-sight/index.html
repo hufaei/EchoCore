@@ -76,6 +76,9 @@
         </ul>
       </footer>
     </div>
+    <div id="blackout" class="blackout" aria-hidden="true" hidden>
+      <span class="blackout-label">Blackout on (B)</span>
+    </div>
     <dialog
       id="start-notice"
       class="dialog"
@@ -90,6 +93,11 @@
         navigation aid.
       </p>
       <button type="button" id="start-button" autofocus>Start</button>
+    </dialog>
+    <dialog id="help-dialog" class="dialog help-dialog" aria-labelledby="help-title">
+      <h2 id="help-title" tabindex="-1">SonarSight help</h2>
+      <div id="help-content"></div>
+      <button type="button" id="help-close" class="help-close">Close</button>
     </dialog>
     <div id="polite-region" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="assertive-region" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
