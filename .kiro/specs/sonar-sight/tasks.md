@@ -36,35 +36,35 @@ References: requirements in [requirements.md](requirements.md) (R1 to R16), modu
     - _Requirements: R1.5, R1.6_
   - [x] 1.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and `apps/sonar-sight/dist` exists with asset URLs under `/EchoCore/sonar-sight/`
 
-- [ ] 2. Scene loading, sample buildings, and import
-  - [ ] 2.1 Write the tag and building tests
+- [x] 2. Scene loading, sample buildings, and import
+  - [x] 2.1 Write the tag and building tests
     - `test/arbitraries.ts`: the scene, building, and listener generators from the design's "Shared generator rules" (tags from the vocabulary, unknown tags, and `label:` tags with control, bidirectional, and empty text; every scene passes `parseScene`).
     - `test/tags.test.ts` and `test/building.test.ts`: the `tags` and `building` rows of the example tests.
     - _Requirements: R3.4, R5.1, R5.2, R5.3, R5.4, R5.5, R5.6_
-  - [ ] 2.2 Implement `tags.ts` and `building.ts`
+  - [x] 2.2 Implement `tags.ts` and `building.ts`
     - `Kind`, `KIND_PRIORITY` (`hazard`, `exit`, `escalator`), `readKind`, `readLabel`, `landmarkName`; `Building`, `Landmark`, `createBuilding(scene, fallbackName, serial)`, `DEFAULT_START_HEADING = -PI / 2`, per the design's "Data Models" and "Scene tag vocabulary". Exact, case-sensitive matching; wall tags ignored.
     - _Requirements: R3.4, R5.1 to R5.6_
-  - [ ] 2.3 Write the sample building tests
+  - [x] 2.3 Write the sample building tests
     - `test/buildings.test.ts`: both samples (imported with `?raw`) parse `ok` through `parseBuildingText`; wall and emitter ids, positions, tags, landmark names, kinds, and starts match the design tables; `meta.source` says the plan is fictional; each start is at least 0.25 m from every wall. The reachability case is added in 3.3.
     - _Requirements: R3.1, R3.2, R3.5_
-  - [ ] 2.4 Author the two sample buildings
+  - [x] 2.4 Author the two sample buildings
     - `src/buildings/clinic-lobby.echocore.json` and `src/buildings/subway-concourse.echocore.json`, transcribed from the design's tables, in the canonical form of `serializeScene` (2-space indentation, canonical key order, `"format": "echocore-scene"`, `"version": 1`). Produce the text with `serializeScene` from a scene built from the tables, so the key order is right.
     - _Requirements: R3.1, R3.5_
-  - [ ] 2.5 Write the import tests
+  - [x] 2.5 Write the import tests
     - `test/import.property.test.ts`: Property 5, with each sample and generated buildings as the current building.
     - `test/import.test.ts`: the `import` row of the example tests, including the size boundary, `(file)` for the root path, the 10-line cap with `and 40 more problems.`, and base names for `.echocore.json` and `.JSON`.
     - _Requirements: R4.2, R4.3, R4.4, R4.5, R4.6_
     - _Properties: 5_
-  - [ ] 2.6 Implement `import.ts`
+  - [x] 2.6 Implement `import.ts`
     - `MAX_IMPORT_BYTES = 5242880`, `MAX_LISTED_PROBLEMS = 10`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, and `ImportOutcome` per the design's "Import pipeline", with the exact messages. A failed outcome returns `current` itself. `JSON.parse` only; no `eval`, `Function`, or other code-from-text API.
     - _Requirements: R3.2, R4.2 to R4.6, R4.8, R4.9_
-  - [ ] 2.7 Wire building loading, the sample buttons, and import
+  - [x] 2.7 Wire building loading, the sample buttons, and import
     - One `loadBuilding(building, announcement)` routine in `main.ts`, following step 5 of the design's "Startup, frame loop, and teardown". This task does the parts that exist now (create the explorer, update the panel and `aria-pressed`, announce); groups 3 and 4 add sweep cancel, renderer recreation, marker clearing, and the beacon release to the same routine.
     - Start loads the Clinic lobby. One button per sample; a sample that fails to parse announces `The sample building could not be loaded.` and keeps the previous building.
     - "Import scene file" button with a visually hidden `<input type="file" accept=".json,application/json">` outside the tab order; window `dragover` and `drop` with `preventDefault`; only the first dropped file, with `Only the first file was opened.`; `sizeProblem` before `file.text()`.
     - Failures keep everything, announce the summary assertively, and show the "Import problems" `<section>` with a Dismiss button; successes load the building and hide the panel. All imported text goes through `textContent` only.
     - _Requirements: R2.3, R3.3, R3.4, R4.1, R4.5, R4.6, R4.7, R4.8, R14.6_
-  - [ ] 2.8 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 2.8 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
 - [ ] 3. Movement, ping, sweep, and visuals
   - [ ] 3.1 Write the motion and keymap tests

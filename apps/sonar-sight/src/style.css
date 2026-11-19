@@ -117,6 +117,50 @@ button {
   overflow-wrap: anywhere;
 }
 
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.controls button {
+  text-align: left;
+}
+
+/* Width and weight mark the loaded sample without relying on color alone. */
+.controls button[aria-pressed="true"] {
+  border-color: var(--accent);
+  border-width: 2px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.import-problems {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.import-problems h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.import-problems p,
+.import-problems ul {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.import-problems ul {
+  padding-left: 1.25rem;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
 .footer {
   padding: 0.4rem 1rem;
   background: var(--surface);

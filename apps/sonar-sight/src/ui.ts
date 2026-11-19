@@ -13,6 +13,14 @@ export interface Shell {
     readonly last: HTMLElement;
   };
   readonly controls: HTMLElement;
+  readonly sampleClinic: HTMLButtonElement;
+  readonly sampleSubway: HTMLButtonElement;
+  readonly importButton: HTMLButtonElement;
+  readonly importInput: HTMLInputElement;
+  readonly importProblems: HTMLElement;
+  readonly importSummary: HTMLElement;
+  readonly importList: HTMLUListElement;
+  readonly importDismiss: HTMLButtonElement;
   readonly startNotice: HTMLDialogElement;
   readonly startButton: HTMLButtonElement;
   readonly politeRegion: HTMLElement;
@@ -41,6 +49,14 @@ export function getShell(): Shell {
       last: byId('status-last', HTMLElement),
     },
     controls: byId('controls', HTMLElement),
+    sampleClinic: byId('sample-clinic', HTMLButtonElement),
+    sampleSubway: byId('sample-subway', HTMLButtonElement),
+    importButton: byId('import-button', HTMLButtonElement),
+    importInput: byId('import-input', HTMLInputElement),
+    importProblems: byId('import-problems', HTMLElement),
+    importSummary: byId('import-summary', HTMLElement),
+    importList: byId('import-list', HTMLUListElement),
+    importDismiss: byId('import-dismiss', HTMLButtonElement),
     startNotice: byId('start-notice', HTMLDialogElement),
     startButton: byId('start-button', HTMLButtonElement),
     politeRegion: byId('polite-region', HTMLElement),

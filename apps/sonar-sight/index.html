@@ -37,7 +37,25 @@
             <dt>Last</dt>
             <dd id="status-last">None</dd>
           </dl>
-          <div id="controls" class="controls"></div>
+          <div id="controls" class="controls">
+            <button type="button" id="sample-clinic" aria-pressed="false">Clinic lobby</button>
+            <button type="button" id="sample-subway" aria-pressed="false">Subway concourse</button>
+            <button type="button" id="import-button">Import scene file</button>
+            <input
+              type="file"
+              id="import-input"
+              class="visually-hidden"
+              accept=".json,application/json"
+              tabindex="-1"
+              aria-hidden="true"
+            />
+          </div>
+          <section id="import-problems" class="import-problems" aria-labelledby="import-problems-title" hidden>
+            <h2 id="import-problems-title">Import problems</h2>
+            <p id="import-summary"></p>
+            <ul id="import-list"></ul>
+            <button type="button" id="import-dismiss">Dismiss</button>
+          </section>
         </aside>
       </main>
       <footer class="footer">
