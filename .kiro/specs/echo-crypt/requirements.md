@@ -119,7 +119,7 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 
 **User story:** As a player, I want keyboard-first controls relative to my facing, so that I can move, turn to resolve direction, and act without looking at the keys.
 
-1. THE game SHALL bind controls by `KeyboardEvent.code`: `KeyW` or `ArrowUp` forward, `KeyS` or `ArrowDown` back, `KeyA` or `ArrowLeft` step left, `KeyD` or `ArrowRight` step right, `KeyQ` turn left, `KeyE` turn right, `ShiftLeft` or `ShiftRight` run, `KeyC`, `ControlLeft`, or `ControlRight` sneak, `Space` clap, `KeyF` throw a stone, `Escape` pause, and `KeyH` toggle the hearing overlay.
+1. THE game SHALL bind controls by `KeyboardEvent.code`: `KeyW` or `ArrowUp` forward, `KeyS` or `ArrowDown` back, `KeyA` or `ArrowLeft` step left, `KeyD` or `ArrowRight` step right, `KeyQ` turn left, `KeyE` turn right, `ShiftLeft` or `ShiftRight` run, `KeyC` sneak (not Ctrl: sneaking forward would be Ctrl+W, which closes the tab), `Space` clap, `KeyF` throw a stone, `Escape` pause, and `KeyH` toggle the hearing overlay.
 2. WHILE pointer lock is active on the game canvas, horizontal mouse movement SHALL turn the player. WHEN the player clicks the canvas during play, THE game SHALL request pointer lock.
 3. THE player SHALL move relative to the facing direction, and a diagonal input SHALL NOT move faster than a straight one.
 4. THE player's speed SHALL be 0.8 m/s sneaking, 1.5 m/s walking, and 3.0 m/s running. WHEN sneak and run are both held, sneak SHALL win.

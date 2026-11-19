@@ -122,6 +122,7 @@ Only these exports of `@jltnoorg/echocore` are used.
 
 | Export | Use |
 | --- | --- |
+| `serializeScene` | Writing the two sample buildings in canonical form (task 2.4) |
 | `parseScene`, `SCENE_LIMITS`, `Scene`, `Emitter`, `Wall`, `Listener`, `Vec2`, `SceneError` | Validate samples and imports; types |
 | `normalizeAngle` | Headings, sector bearings |
 | `probe` | Ping fan, sweep sectors, "wall ahead" in "where am I" |
@@ -137,7 +138,7 @@ Behaviors of the core that shape this design, none of which needs a core change:
 
 - `startLoop` starts at the cue's gain at once, and `stopLoop` stops at once. The app fades in by starting a loop with gain `0` and calling `updateLoop` with the target gain in the same frame (the engine ramps with a 0.05 s time constant), and fades out by calling `updateLoop` with gain `0` and calling `stopLoop` 0.3 s later (six time constants).
 - `updateLoop` does not change the playback rate, so beacon tunings fix `pitchNear = pitchFar = 1`.
-- A renderer pulse starts when `pulse` is called, so sweep sectors are pulsed from the frame loop at their start time.
+- A renderer pulse starts when `pulse` is called, so sweep sectors are pulsed from the frame loop at their start time. The renderer always draws a full-circle ring, even for a fan probe, so a sweep shows one ring per sector (16 overlapping rings over the sweep); this is accepted and is not clipped.
 - The renderer has no "clear pulses" method; on a building change the app disposes the renderer and creates a new one on the same canvas.
 - `playOneShot` steals the oldest one-shot when the pool is full. Sweep echoes are therefore handed to the engine just before they are due, never all at once (see "Sweep").
 
@@ -737,7 +738,7 @@ export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const
 ### Cues
 
 - `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(LEVEL[sound], BUS[bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
-- `directSound(listener, point, sound, tuning, picker)`: `s = spatialize(listener, point, 0, tuning)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
+- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
 - `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL.echo, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
 - `VariantPicker.next(sound)` returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
 
@@ -895,7 +896,7 @@ _Requirements: R15.5, R15.8, R9.3_
 | `scale` | `quantizeToScale` at 1.5 gives `2 ** (7 / 12)`; at 0.75 gives `2 ** (-5 / 12)`; at 1 gives 1; the distance bands in the table (3.3 m gives A5, 3.5 m gives F#5) |
 | `mixer` | `composeGain(0.5, NaN)` is `0`; `composeGain(2, 0.5)` is `0.5`; `duckFactor` at the start, mid-ramp, hold, mid-recovery, and after |
 | `variants` | Over 1000 picks per pool, no variant repeats back to back and every variant appears; `levelFactor` is in `[10 ** (-1.5 / 20), 1]`; `pitchFactor` is within the pool's percent; the same seed gives the same sequence |
-| `sonar-plan` | A wall 5 m ahead gives 7 echoes with delay 0.15 s and the F#5 ratio; no walls gives only the ping sound; a landmark 30 degrees off center is revealed and one 50 degrees off is not; a landmark behind a wall is not revealed; `endsAfterSeconds` for a ping and a sweep |
+| `sonar-plan` | A wall 5 m ahead gives 7 echoes, all with the F#5 ratio, the center echo with delay 0.15 s (off-axis rays hit at `5 / cos(theta)`, so later); no walls gives only the ping sound; a landmark 30 degrees off center is revealed and one 50 degrees off is not; a landmark behind a wall is not revealed; `endsAfterSeconds` for a ping and a sweep |
 | `beacons` | The 7th-nearest beacon is not selected; a beacon at 30.5 m is not selected; beacons off gives `[]`; a releasing beacon desired again gives `resume`, not `start`; the full budget defers a start until a release has stopped; loop ids differ between two loads of the same file |
 | `settings` | `parseStoredVolume` of `null`, `""`, `"abc"`, `"-0.1"`, `"1.2"`, `"0.73"` (gives 0.75), `"1"`; `stepVolume(0.95, 0.1)` is 1 and `stepVolume(0.05, -0.1)` is 0 |
 | `synth/recipes` | Every recipe has an attack of at least 0.002 s, a variant count matching the sound table, a level and bus; loop frequencies give whole cycles per loop length |

@@ -24,6 +24,8 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - `.github/workflows/pages.yml` exactly as the shared conventions describe: on push to `main` and `workflow_dispatch`; permissions `pages: write` and `id-token: write`; environment `github-pages`; install, build the core and EchoCrypt, assemble `_site/` with `site/index.html` at the root and `apps/echo-crypt/dist` under `echo-crypt/`; deploy with `actions/upload-pages-artifact` and `actions/deploy-pages`. SonarSight task 1.5 adds its own build-and-copy step later.
     - `site/index.html`: one static page with inline CSS and no required script, Kiroween flavor (dark, candlelit, a subtle pulse ring that stops under `prefers-reduced-motion`), two sentences about EchoCore, a link to `echo-crypt/`, SonarSight shown as "coming soon", and a link to the repository.
     - `.kiro/steering/structure.md`: add `site/` and `.github/workflows/pages.yml` to the tree.
+    - Owner step (agents cannot do it): in the repository settings, set Pages source to "GitHub Actions" once, before the first deployment.
+    - The workflow builds the core and each app that exists, so it works whichever app lands first.
     - If SonarSight task 1.2 has already created the workflow and landing page, add only the EchoCrypt build-and-copy step and change the EchoCrypt card to a link.
     - _Requirements: R1.6, R1.7, R19.1, R19.2_
   - [ ] 1.4 Implement `rng.ts` test-first as the smoke test
@@ -32,7 +34,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R1.8, R4.3, R13.10_
   - [ ] 1.5 Deployable title screen with the headphones notice and Begin
     - `index.html`, `src/style.css` (the design's color tokens, type stacks, and focus ring), `src/main.ts`, and `src/ui.ts`: the title screen with "EchoCrypt", "Headphones strongly recommended", and a focused Begin button, plus Level select, Controls, and Settings buttons that group 7 fills in. No sound plays on the title, and it is readable within 1 s of load without waiting on anything.
-    - The Begin handler is the only place that calls `createAudioEngine({ masterGain: 0.8 })` (group 7 passes the stored volume). If it throws, show "Audio could not start. You can play without sound." and continue. If `engine.context.state` is still `suspended`, show "Press any key to turn on sound" and call `resume()` from that key press.
+    - The Begin handler is the only place that calls `createAudioEngine({ masterGain: 0.8, maxVoices: 24 })` (group 7 passes the stored volume; `maxVoices: 24` per the design's loop budget). If it throws, show "Audio could not start. You can play without sound." and continue. If `engine.context.state` is still `suspended`, show "Press any key to turn on sound" and call `resume()` from that key press.
     - A visually hidden polite live region and one `announce(text)` function in `main.ts`, used by every later announcement.
     - `pagehide` cancels the frame loop and disposes the engine (the renderer joins in group 3).
     - _Requirements: R2.1, R2.2, R2.5, R2.6, R2.7, R2.8, R15.5, R15.8_
@@ -71,7 +73,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
   - [ ] 3.3 Write the simulation and reveal tests
     - First add the `SimState`, `SimEvent`, and `Outcome` types to `sim.ts` exactly as the design's "State" and "Events" (the full event union, so group 4 can plan sounds for every event), with `step` as a stub. Wraith fields use a minimal `WraithState` and `createWraith` in `wraith.ts` that group 5 completes; the `nav` field is added in 5.9.
     - `test/arbitraries.ts`: input sequences (runs of held frames, press rates, mouse turn, the noise bias option) and attempts in `[0, 20]`.
-    - `test/sim.property.test.ts`: Property 2, with deep-frozen states and input frames, the restart-from-step-`k` check, and the same-object return after an outcome (built by setting `outcome` on a state).
+    - `test/sim.property.test.ts`: Property 2, with deep-frozen states and input frames (set an explicit per-test timeout, for example 60 s: 100 runs of up to 900 steps exceed the Vitest default of 5 s), the restart-from-step-`k` check, and the same-object return after an outcome (built by setting `outcome` on a state).
     - `test/movers.property.test.ts`: Property 5, over the player and every wraith in the state, with the noise bias in half of the runs. It needs no edit when wraiths start moving in group 5.
     - `test/sim.test.ts`: the clap cases of the `sim` row (360 rays at 30 m; denied within 119 steps with the remaining time; accepted at 120). The noise cases come in 5.1.
     - `test/reveal.test.ts`: the `reveal` row (6 nearest walls with delay `d * 0.03`, a key behind a wall at 0.35, a taken key not revealed, the door outline only when a ray hits the door, the same plan with and without wraiths).
@@ -125,7 +127,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
 
 - [ ] 5. Noise, hearing, wraiths, navigation, and threat cues
   - [ ] 5.1 Write the noise tests
-    - `test/noise.property.test.ts`: Property 1, with exact comparisons using the module's arithmetic, including steps with `stoneImpact` or `doorOpening` events once group 6 emits them.
+    - `test/noise.property.test.ts`: Property 1 (whole-run simulation; set an explicit per-test timeout, for example 60 s), with exact comparisons using the module's arithmetic, including steps with `stoneImpact` or `doorOpening` events once group 6 emits them.
     - `test/sim.test.ts`: add the noise cases (rates per floor and gait after 60 steps, decay to 0, a clap adds 0.35).
     - _Requirements: R6.1, R7.1, R7.2, R7.3, R7.4, R7.6_
     - _Properties: 1_
@@ -142,7 +144,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - `Sound`, `HearingRecord`, `perceivedLevel`, `hearSounds`, using only `spatialize` with `GAME_TUNING` and `wallsBetween` on the active scene, and `heard = perceived > threshold`. No other rule.
     - _Requirements: R1.8, R8.1, R8.3, R8.4, R8.5_
   - [ ] 5.5 Write the navigation tests
-    - `test/nav.property.test.ts`: Property 4, with the first-principles oracle graph and Dijkstra. `test/nav.test.ts`: the `nav` row (21 x 8 grid for 10.2 m x 4 m, no corner cutting, a thin wall cuts an edge, the nearest reachable cell).
+    - `test/nav.property.test.ts`: Property 4, with the first-principles oracle graph and Dijkstra. It uses the small-scene generator that 5.3 adds to `test/arbitraries.ts`, so it runs after 5.3. `test/nav.test.ts`: the `nav` row (21 x 8 grid for 10.2 m x 4 m, no corner cutting, a thin wall cuts an edge, the nearest reachable cell).
     - _Requirements: R9.8, R9.9_
     - _Properties: 4_
   - [ ] 5.6 Implement `nav.ts`
@@ -152,7 +154,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - In `test/levels.test.ts`: the R17.2 checks of the design's "Level checks" with a 0.3 m player grid and a 0.35 m wraith grid. If a check fails, fix the level in the design first, then the JSON; never loosen the test.
     - _Requirements: R17.2_
   - [ ] 5.8 Write the wraith tests
-    - `test/wraith.property.test.ts`: Property 9, with the noise bias in half of the runs. `test/wraith.test.ts`: the `wraith` row (dormant until woken, patrol pause in `[90, 150)` steps, patrol to investigate on a sound, investigate to hunt at 45 consecutive steps and not at 44 with a gap, linger 180 steps then the nearest patrol point, hunt to investigate on a louder sound and after 60 unheard steps, the stuck valve at 120 steps, `speedScale`). The wake is driven by a `keyTaken` input to `stepWraith`, which the key phase supplies in 6.2.
+    - `test/wraith.property.test.ts`: Property 9 (whole-run simulation; set an explicit per-test timeout, for example 60 s), with the noise bias in half of the runs. `test/wraith.test.ts`: the `wraith` row (dormant until woken, patrol pause in `[90, 150)` steps, patrol to investigate on a sound, investigate to hunt at 45 consecutive steps and not at 44 with a gap, linger 180 steps then the nearest patrol point, hunt to investigate on a louder sound and after 60 unheard steps, the stuck valve at 120 steps, `speedScale`). The wake is driven by a `keyTaken` input to `stepWraith`, which the key phase supplies in 6.2.
     - `test/sim.test.ts`: caught at 0.59 m with no wall, not caught at 0.59 m through a wall.
     - _Requirements: R9.1, R9.2, R9.3, R9.4, R9.5, R9.6, R9.7, R9.10, R9.12_
     - _Properties: 9_
@@ -264,6 +266,7 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
 
 - Tests come first on purpose. The dependency graph schedules each test task before its implementation task, and each test-first pair leaves failing tests until its implementation lands.
 - The graph lists only incomplete leaf tasks. Checkpoint tasks are never listed because they gate a group rather than produce code.
+- A wave groups tasks whose inputs are ready, not tasks that may share one working tree. Several tasks append to `test/arbitraries.ts` and `src/sim.ts`; when sub-agents share a working tree, the `dev-planner` runs tasks that touch the same file one at a time (or in separate worktrees).
 - Parallel work inside EchoCrypt: once group 1 is done, the pure sound modules (4.1 to 4.3) run alongside groups 2 and 3, because they need only `rng.ts`. Tasks 4.4 and 4.5 need the `SimEvent` union from 3.3, and 4.6 needs the play screen from 3.6. Hearing and navigation (5.3 to 5.6) are pure and run alongside the end of group 3 once `GAME_TUNING` exists (3.2). Level data runs alongside logic: 2.1 with 2.2, and 6.3 and 6.4 with 6.1 and 6.2.
 - Parallel tasks share `config.ts`, `sim.ts`, `test/arbitraries.ts`, and `test/sim.test.ts`. Each task adds its own section; the graph never puts two tasks that edit the same section of `sim.ts` in one wave.
 - Parallel work with SonarSight: EchoCrypt group 1 owns the shared scaffold (root script order, `pages.yml`, `site/index.html`), which SonarSight task 1.2 skips when it has landed. Whichever app lands first does the shared work; the two must not edit `pages.yml` or `site/index.html` at the same time. After EchoCrypt group 1, SonarSight groups 2 to 5 do not depend on EchoCrypt and can run in parallel with any EchoCrypt group. Task 8.6's split-screen shot needs SonarSight deployable.
@@ -285,10 +288,10 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     { "id": 4, "tasks": ["2.4", "4.3"] },
     { "id": 5, "tasks": ["3.1"] },
     { "id": 6, "tasks": ["3.2"] },
-    { "id": 7, "tasks": ["3.3", "5.3", "5.5"] },
-    { "id": 8, "tasks": ["3.4", "4.4", "5.4", "5.6"] },
-    { "id": 9, "tasks": ["3.5", "4.5", "5.7"] },
-    { "id": 10, "tasks": ["3.6"] },
+    { "id": 7, "tasks": ["3.3", "5.3"] },
+    { "id": 8, "tasks": ["3.4", "4.4", "5.4", "5.5"] },
+    { "id": 9, "tasks": ["3.5", "4.5", "5.6"] },
+    { "id": 10, "tasks": ["3.6", "5.7"] },
     { "id": 11, "tasks": ["4.6"] },
     { "id": 12, "tasks": ["5.1"] },
     { "id": 13, "tasks": ["5.2", "5.8"] },

@@ -527,7 +527,7 @@ No event carries a wraith position except `wraithStep`, which only the audio pla
 | `turnLeft` | `KeyQ` | held |
 | `turnRight` | `KeyE` | held |
 | `run` | `ShiftLeft`, `ShiftRight` | held |
-| `sneak` | `KeyC`, `ControlLeft`, `ControlRight` | held |
+| `sneak` | `KeyC` | held |
 | `clap` | `Space` | press |
 | `throw` | `KeyF` | press |
 | `pause` | `Escape` | press |
@@ -572,7 +572,7 @@ Presentation, in the frame that handles the event, with `t0 = performance.now() 
    - **Echoes (R6.6):** group first hits by `wallId`, keep each wall's nearest hit, sort by distance (ties by wall order in the scene), keep the first 6. Each echo cue is `spatialize(event.listener, hit.point, 0, GAME_TUNING)` with its `delaySeconds` kept, so the echo arrives at `d * 0.03` s, the moment its wall lights up.
    - **Markers (R6.4):** the key (only while not taken) and the exit, each when within 30 m of the clap origin, with `revealAt = revealTime(t0, d, pulseSpeed)` and a factor of 1 when `wallsBetween(scene, origin, marker) === 0`, else 0.35. The overlay draws them at `factor * hitOpacity(now, revealAt, 0.3, fade)`.
    - **Door outline:** when any ray's first hit is on the door wall, the full door segment in the door color, revealed at the nearest door hit.
-3. Snapshot `clapReveal` starts; the clap layers play head-locked; the echoes are handed to the engine at once with their delays (at most 6, so the voice pool never steals them, R13.12).
+3. Snapshot `clapReveal` starts; the clap layers play head-locked; the echoes are handed to the engine at once with their delays (at most 6 per clap; the engine is created with `maxVoices: 24`, so with up to 8 loops at least 16 one-shot voices remain and pending echoes are not stolen in normal play, R13.12).
 
 A clap never reveals a wraith (R6.5, R12.5): wraiths are not part of the scene, so no ray can hit one; `planClapReveal` takes no wraith input; and the overlay draws wraiths only in the hearing overlay. An example test checks that the plan has the same value with and without wraiths in the state.
 
@@ -691,7 +691,7 @@ Catching (R9.12) is checked in the outcome phase: distance below 0.6 m between c
 
 - `cols = ceil(width / 0.5)`, `rows = ceil(height / 0.5)`; cell `(c, r)` has index `r * cols + c` and center `((c + 0.5) * 0.5, (r + 0.5) * 0.5)`.
 - A cell is walkable exactly when its center lies inside the bounds and `pointSegmentDistance(center, wall) >= clearanceMeters` for every wall (R9.8). The simulation uses 0.35 m; level checks also build a 0.3 m player grid.
-- `isConnected(grid, i, j)`: `j` is one of the 8 neighbors of `i`; both are walkable; a diagonal also needs both orthogonal cells it passes walkable (no corner cutting); and `wallsBetween(scene, center(i), center(j)) === 0`. Edges are computed once per grid build into a bitmask per cell (8 bits), so path finding does no geometry.
+- `isConnected(grid, i, j)`: `j` is one of the 8 neighbors of `i`; both are walkable; a diagonal also needs both orthogonal cells it passes walkable (no corner cutting); and `wallsBetween(scene, center(i), center(j)) === 0`. Edges are computed once per grid build into a bitmask per cell (8 bits, stored in a plain `number[]`, not a typed array, because states are deep-frozen in tests and `Object.freeze` throws on a non-empty typed array), so path finding does no geometry.
 - Cost 1 per orthogonal step and `SQRT2` per diagonal (in cells); octile heuristic, which is consistent, so A* returns a shortest path (R9.9). The open set is a binary heap ordered by `(f, h, index)`, and neighbors are expanded in a fixed order (E, SE, S, SW, W, NW, N, NE), so results are deterministic.
 - `findPath(grid, start, goal)` returns the cell chain from `start` to `goal` inclusive, or `null` when `goal` is unreachable. `nearestReachableCell(grid, start, point)` returns the reachable cell whose center is nearest the point (ties by lower index), from the closed set of the failed search. An unreachable target sends the wraith to that cell (R9.9).
 - The start cell is the wraith's own cell when walkable, else the nearest walkable cell with no wall between it and the wraith.
@@ -836,7 +836,7 @@ The clap snapshot leaves the threat bus alone, so a clap never masks a wraith. T
 ### Cues
 
 - `headLockedCue(listener, gain, pitch)`: position 1 m ahead of the listener, `{ distance: 1, bearing: 0, pan: 0, gain, lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitch }` (as SonarSight's `headLockedSound`). For the clap, footsteps, throw, hunt tone, stingers, UI, and the ambience bed.
-- `worldCue(listener, point, scene, sound, picker)`: `s = spatialize(listener, point, wallsBetween(scene, listener.position, point), GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: s.pitchRatio * pitchFactor }`. For world one-shots and wraith loops. Echoes keep `s.delaySeconds` and use 0 walls.
+- `worldCue(listener, point, scene, sound, picker)`: `s = spatialize(listener, point, wallsBetween(scene, listener.position, point), GAME_TUNING)`; the cue is `{ ...s, gain: composeGain(...), delaySeconds: 0, pitchRatio: pitchFactor }`. For world one-shots and wraith loops. The distance pitch of `spatialize` is not used here: it would pull pitched sounds (whispers on D3/F3/A3, moans) off the D minor key (R13.8), and `updateLoop` never changes a loop's playback rate, so a loop would keep the pitch of its start distance. Only echoes use the distance pitch: they keep `s.delaySeconds` and `s.pitchRatio * pitchFactor`, and use 0 walls.
 - `VariantPicker.next(pool)` returns `{ variant, pitchFactor, levelFactor }` with the SonarSight contract: shuffle order without an immediate repeat, `pitchFactor` uniform within the pool's percent, `levelFactor = 10 ** (-u * 1.5 / 20)` (R13.2). Its RNG is `createRng(0xec40)`; the murmur scheduler uses `createRng(0xec41)`; synthesis uses `hashSeed(soundId) + variantIndex`. None of them is the simulation RNG (R13.10).
 
 ### Sound table
@@ -880,7 +880,7 @@ Notes:
 - **Material (R13.3):** steps and impacts take the floor (and, for steps, the gait) as parameters and use one pool per combination.
 - **Enter, loop, exit (R13.5):** the door grind (enter at 0 s, loop from 0.15 s faded in, exit at 1.2 s with the loop faded out) and the hunt tone (enter on the first hunt, loop while any wraith hunts, exit when none does).
 - **Seamless loops:** loop frequencies hold whole cycles per loop (73.5 Hz x 6 s = 441 cycles; the vibrato 0.5 Hz x 6 s = 3); noise loops get a 50 ms crossfade from their end into their start; the Shepard loop is periodic by construction.
-- **Loop budget (R13.12):** ambience 1, wraith moans up to 3, hunt 1, door grind 1, so at most 6 loops plus loops in their 0.3 s fade, within the cap of 8 and leaving at least 8 one-shot voices. Echoes are at most 6 per clap.
+- **Loop budget (R13.12):** ambience 1, wraith moans up to 3, hunt 1, door grind 1, so at most 6 loops plus loops in their 0.3 s fade, within the cap of 8 loops; the engine is created with `maxVoices: 24` (a CPU cap, not a loudness control), leaving at least 16 one-shot voices for clap layers, echoes, steps, and whispers. Echoes are at most 6 per clap.
 - **Hearing safety (R14.2):** buffer peaks 0.5, levels at most 0.6, buses at most 1, the master gain at most 1, then the core limiter. The death sting has a 30 ms attack. The first sound after Begin is the quiet `levelToll`.
 - **CC0 (R13.11):** none is planned. If the listening pass (task) finds a sound that synthesis cannot make well (candidates: water steps and splashes, bone rattles), a CC0 recording from Freesound or OpenGameArt is trimmed, normalized to the same peak, and registered in `THIRD_PARTY_NOTICES.md` with its URL, author, and license, with the CC0 deed in `licenses/CC0-1.0.txt`. The app's audio files stay under 2 MB.
 - **Owner screenshots (R13.14):** when the Celeste FMOD screenshots arrive, the variant counts, pitch and level offsets, duck depth, and ramps read from them replace the defaults in this table and in `config.ts`.
@@ -934,7 +934,7 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 ## Startup, frame loop, and teardown
 
 1. **Load:** render the title (no wait on audio, R2.6); validate the shipped levels; start rendering the sound bank with `OfflineAudioContext` (R2.3). No `AudioContext` exists yet.
-2. **Begin** (or a level button) as a user gesture: call `createAudioEngine({ masterGain })` inside the handler (R2.2). If it throws, say "Audio could not start. You can play without sound." and continue silently (R2.8). If the bank is not ready, show "Preparing sounds" with a progress bar and continue when it completes (R2.4); a failed render is treated like a failed engine.
+2. **Begin** (or a level button) as a user gesture: call `createAudioEngine({ masterGain, maxVoices: 24 })` inside the handler (R2.2). If it throws, say "Audio could not start. You can play without sound." and continue silently (R2.8). If the bank is not ready, show "Preparing sounds" with a progress bar and continue when it completes (R2.4); a failed render is treated like a failed engine.
 3. If `engine.context.state` is still `suspended`, show "Press any key to turn on sound" and call `engine.resume()` from that key press (R2.5).
 4. **Level start:** create the initial state for `attempt`; dispose any old renderer and create a new one; start the ambience loop (faded in over 2 s), the moans of active wraiths, and the murmur schedulers; show the level card with `levelToll`; set the `beforeunload` handler; start the frame loop when the card ends.
 5. **Frame** (`requestAnimationFrame`, `now = performance.now() / 1000`): `advanceClock`; for each step, `takeFrame` and `step`, then dispatch the step's events to `audio-plan`, `reveal`, the HUD, captions, and the live region in order; interpolate the listener; `setListener` and `setView`; update loops (`planLoops`), murmurs, and threat cues; draw the overlay; update the HUD.
@@ -1046,7 +1046,7 @@ _Requirements: R9.1, R9.2_
 | `mixer` | `composeGain(0.5, NaN)` is 0; snapshot ramp start, mid, hold, recovery; two snapshots multiply; low-pass cap takes the minimum |
 | `variants` | Over 1000 picks per pool no repeats and every variant appears; same seed same sequence |
 | `murmur` | Patrol plays A, A, B, A then a gap of 2 to 4 s; a mood change plays one C of the old mood; `null` ends with C then silence |
-| `audio-plan` | A sneaking step near a wall gives two requests in one frame (step and scrape); a step on water while running uses `step.water.run`; door opening gives enter, loop start at gain 0, and exit 1.2 s later; at most 8 loops in the worst case of 3 hunting wraiths and an opening door; the first hunt starts `huntEnter`, the last ends with `huntExit` |
+| `audio-plan` | A moan or whisper cue has the same `pitchRatio` at 1 m and at 15 m (only echoes take the distance pitch); a sneaking step near a wall gives two requests in one frame (step and scrape); a step on water while running uses `step.water.run`; door opening gives enter, loop start at gain 0, and exit 1.2 s later; at most 8 loops in the worst case of 3 hunting wraiths and an opening door; the first hunt starts `huntEnter`, the last ends with `huntExit` |
 | `settings`, `progress` | `parseVolume` of `null`, `""`, `"abc"`, `"-0.1"`, `"1.2"`, `"0.73"` (0.75); flags; progress with unknown ids and invalid JSON; level 2 locked until level 1 cleared |
 | `synth/recipes` | Every attack at least 0.002 s; `deathSting` attack at least 0.03 s; every level at most 0.8; variant counts match the table (rare sounds at least 2, frequent 3 or 4); pitched frequencies are in `D_MINOR_HZ` except the named exceptions; loops hold whole cycles |
 | `controls` | `controlsModel()` lists every binding and the mouse row |
@@ -1158,7 +1158,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 | R9 | Properties 4, 5, and 9; `wraith` and `nav` example tests |
 | R10 | `sim` stones example tests; game-feel checklist |
 | R11 | Property 2 (R11.8); `sim` key, door, end example tests |
-| R12 | Property 7 (cue bounds); `threat` and `captions` example tests; visual, sound-off checklist |
+| R12 | Property 7 (cue bounds); `threat` and `captions` example tests; visual, sound-off checklist; audio checklist (R12.1) |
 | R13 | Properties 7 and 8; `mixer`, `variants`, `murmur`, `audio-plan`, and `synth/recipes` example tests; audio checklist |
 | R14 | Property 7; `settings` example tests; audio and reduced-intensity checklists |
 | R15 | Visual design section; reduced-motion and keyboard checklists |
@@ -1179,7 +1179,7 @@ These are decisions this design made beyond the requirements. Each has a default
 6. **Clap snapshot does not duck the threat bus**, for fairness; R13.6's "duck other buses" is applied to ambience and UI only for the clap.
 7. **Echo source.** Echoes are a filtered clap-like burst, unpitched, with the cue's pitch ratio; they are not quantized to the key (SonarSight quantizes its tonal echoes).
 8. **Key exceptions.** The escape's F-sharp, the death sting's E-flat, and the Shepard glide are the named exceptions to D minor (R13.8).
-9. **Sneak on Ctrl.** R5.1 binds Ctrl to sneak, but Ctrl+W closes the tab while moving forward. The controls screen recommends C; an optional fullscreen mode with the Keyboard Lock API (Chromium only) could block it, at the cost of a fullscreen prompt.
+9. **Sneak on Ctrl (resolved).** Sneak is bound to C only, because sneaking forward with Ctrl would be Ctrl+W, which closes the tab and cannot be blocked. An optional fullscreen mode with the Keyboard Lock API (Chromium only) could allow Ctrl later, at the cost of a fullscreen prompt.
 10. **Mouse sensitivity** is a fixed 0.0025 rad per pixel with no setting.
 11. **Serif font.** A system serif stack is used. A bundled OFL font (for example Cinzel or IM Fell English) would look more gothic; it needs a notice entry and adds about 50 to 100 KB.
 12. **Door color** `--door` is a dim bone, so R15.1's three-color rule holds; a brass color would read more clearly as a door.

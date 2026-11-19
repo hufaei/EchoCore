@@ -20,7 +20,7 @@ The core's `exports` point to `dist/`, so an app cannot typecheck or test until 
 
 ## GitHub Pages
 
-- One workflow, `.github/workflows/pages.yml`, on push to `main` and on manual dispatch. It installs, builds the core and both apps, assembles `_site/` (`site/index.html` at the root, `apps/echo-crypt/dist` under `/echo-crypt/`, `apps/sonar-sight/dist` under `/sonar-sight/`), and deploys with `actions/upload-pages-artifact` and `actions/deploy-pages` (permissions `pages: write`, `id-token: write`; environment `github-pages`).
+- One workflow, `.github/workflows/pages.yml`, on push to `main` and on manual dispatch. It installs, builds the core and each app that exists (so it works whichever app lands first), assembles `_site/` (`site/index.html` at the root, `apps/echo-crypt/dist` under `/echo-crypt/`, `apps/sonar-sight/dist` under `/sonar-sight/`), and deploys with `actions/upload-pages-artifact` and `actions/deploy-pages` (permissions `pages: write`, `id-token: write`; environment `github-pages`).
 - Vite `base` is `/EchoCore/echo-crypt/` and `/EchoCore/sonar-sight/` (the repository is `hufaei/EchoCore`, so the site is `https://hufaei.github.io/EchoCore/`). Asset URLs inside the apps go through `import.meta.env.BASE_URL`.
 - The EchoCrypt scaffold creates the workflow and the landing page; the SonarSight scaffold adds its build and copy step. Until SonarSight exists, the landing page shows it as "coming soon".
 - `site/` holds the landing page: one static `index.html` with inline CSS, no build step and no script required. It has Kiroween flavor (dark, candlelit, a subtle pulse ring), introduces EchoCore in two sentences, and links both apps and the repository. Decorative motion respects `prefers-reduced-motion`.
@@ -55,6 +55,7 @@ CC0 recordings are used only where synthesis falls short. Each file is listed in
 
 - The core sonar renderer draws on a canvas; app markers (keys, doors, beacons) are drawn on a second canvas stacked above it, using `worldToScreen`, `revealTime`, and `hitOpacity` so they appear in the same view and timing. Glow uses CSS `filter: drop-shadow` on the overlay.
 - The app owns canvas sizing (device pixel ratio, resize).
+- Each app reads `prefers-reduced-motion` once and passes it to `createSonarRenderer` as `reducedMotion` explicitly, so the overlay (which halves its fade under reduced motion, like the renderer) always matches the renderer's choice.
 - Every audio event that carries spatial meaning has a visual counterpart. `prefers-reduced-motion` turns off decorative motion; information-carrying reveals stay.
 - Desktop only, keyboard first. Every UI control is keyboard operable, with visible focus.
 - Untrusted input (imported files, level files) is validated at the boundary with plain-language errors; imported text is never injected as HTML.
