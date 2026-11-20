@@ -4,7 +4,9 @@ Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acous
 
 Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
 
-> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. The browser manual checklists for the audio engine and the sonar renderer are still pending; they run during the EchoCrypt integration. SonarSight Mode B (preview a building) exists in [`apps/sonar-sight`](apps/sonar-sight/README.md); its live link, <https://hufaei.github.io/EchoCore/sonar-sight/>, becomes available once GitHub Pages is enabled for the repository. SonarSight's browser and screen-reader checklists and its blind test are still pending. EchoCrypt does not exist yet, so its `dev` command below is a target.
+> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. **EchoCrypt** is playable: three levels, synthesized sound, menus, and settings, built to the [`echo-crypt` spec](.kiro/specs/echo-crypt/) (see [`apps/echo-crypt/README.md`](apps/echo-crypt/README.md)). **SonarSight** Mode B (preview a building) is built to the [`sonar-sight` spec](.kiro/specs/sonar-sight/) (see [`apps/sonar-sight/README.md`](apps/sonar-sight/README.md)). For both apps the owner's listening pass and playtest, SonarSight's blind test, and the browser manual checklists (including the deferred core audio and canvas checklists) are still pending.
+
+Live site, once the Pages workflow has run on `main`: <https://hufaei.github.io/EchoCore/> (landing page), <https://hufaei.github.io/EchoCore/echo-crypt/> (EchoCrypt), and <https://hufaei.github.io/EchoCore/sonar-sight/> (SonarSight).
 
 ## What is in this repository
 
@@ -78,9 +80,10 @@ Requirements: Node.js 22 or later, pnpm, and headphones.
 
 ```sh
 pnpm install
-pnpm test        # also builds the core, which the app dev servers import from its dist/
-pnpm --filter sonar-sight dev
+pnpm test                                  # builds the core first, then runs every package's tests
+pnpm --filter @jltnoorg/echocore build     # once before a dev server: apps read the core from its dist
 pnpm --filter echo-crypt dev
+pnpm --filter sonar-sight dev
 ```
 
 ## Tech stack
