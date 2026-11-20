@@ -1,0 +1,328 @@
+{
+  "format": "echocore-scene",
+  "version": 1,
+  "bounds": {
+    "width": 40,
+    "height": 20
+  },
+  "walls": [
+    {
+      "id": "w-north",
+      "a": {
+        "x": 0,
+        "y": 0
+      },
+      "b": {
+        "x": 40,
+        "y": 0
+      }
+    },
+    {
+      "id": "w-east",
+      "a": {
+        "x": 40,
+        "y": 0
+      },
+      "b": {
+        "x": 40,
+        "y": 20
+      }
+    },
+    {
+      "id": "w-south",
+      "a": {
+        "x": 40,
+        "y": 20
+      },
+      "b": {
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "id": "w-west",
+      "a": {
+        "x": 0,
+        "y": 20
+      },
+      "b": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "w-gate-1",
+      "a": {
+        "x": 20,
+        "y": 0
+      },
+      "b": {
+        "x": 20,
+        "y": 6
+      }
+    },
+    {
+      "id": "w-gate-2",
+      "a": {
+        "x": 20,
+        "y": 8
+      },
+      "b": {
+        "x": 20,
+        "y": 9
+      }
+    },
+    {
+      "id": "w-gate-3",
+      "a": {
+        "x": 20,
+        "y": 11
+      },
+      "b": {
+        "x": 20,
+        "y": 12
+      }
+    },
+    {
+      "id": "w-gate-4",
+      "a": {
+        "x": 20,
+        "y": 14
+      },
+      "b": {
+        "x": 20,
+        "y": 20
+      }
+    },
+    {
+      "id": "w-esc1-n",
+      "a": {
+        "x": 30,
+        "y": 2.5
+      },
+      "b": {
+        "x": 38,
+        "y": 2.5
+      }
+    },
+    {
+      "id": "w-esc1-e",
+      "a": {
+        "x": 38,
+        "y": 2.5
+      },
+      "b": {
+        "x": 38,
+        "y": 5.5
+      }
+    },
+    {
+      "id": "w-esc1-s",
+      "a": {
+        "x": 38,
+        "y": 5.5
+      },
+      "b": {
+        "x": 30,
+        "y": 5.5
+      }
+    },
+    {
+      "id": "w-esc2-n",
+      "a": {
+        "x": 30,
+        "y": 14.5
+      },
+      "b": {
+        "x": 38,
+        "y": 14.5
+      }
+    },
+    {
+      "id": "w-esc2-e",
+      "a": {
+        "x": 38,
+        "y": 14.5
+      },
+      "b": {
+        "x": 38,
+        "y": 17.5
+      }
+    },
+    {
+      "id": "w-esc2-s",
+      "a": {
+        "x": 38,
+        "y": 17.5
+      },
+      "b": {
+        "x": 30,
+        "y": 17.5
+      }
+    },
+    {
+      "id": "w-stair-n",
+      "a": {
+        "x": 25,
+        "y": 9
+      },
+      "b": {
+        "x": 28,
+        "y": 9
+      }
+    },
+    {
+      "id": "w-stair-e",
+      "a": {
+        "x": 28,
+        "y": 9
+      },
+      "b": {
+        "x": 28,
+        "y": 11
+      }
+    },
+    {
+      "id": "w-stair-s",
+      "a": {
+        "x": 28,
+        "y": 11
+      },
+      "b": {
+        "x": 25,
+        "y": 11
+      }
+    },
+    {
+      "id": "w-tickets-w",
+      "a": {
+        "x": 10,
+        "y": 0
+      },
+      "b": {
+        "x": 10,
+        "y": 1
+      }
+    },
+    {
+      "id": "w-tickets-s",
+      "a": {
+        "x": 10,
+        "y": 1
+      },
+      "b": {
+        "x": 14,
+        "y": 1
+      }
+    },
+    {
+      "id": "w-tickets-e",
+      "a": {
+        "x": 14,
+        "y": 1
+      },
+      "b": {
+        "x": 14,
+        "y": 0
+      }
+    }
+  ],
+  "emitters": [
+    {
+      "id": "exit-a",
+      "position": {
+        "x": 3,
+        "y": 0.5
+      },
+      "tags": [
+        "exit",
+        "label:Exit A"
+      ]
+    },
+    {
+      "id": "exit-b",
+      "position": {
+        "x": 3,
+        "y": 19.5
+      },
+      "tags": [
+        "exit",
+        "label:Exit B"
+      ]
+    },
+    {
+      "id": "escalator-1",
+      "position": {
+        "x": 31,
+        "y": 4
+      },
+      "tags": [
+        "escalator",
+        "label:Escalator to platform 1"
+      ]
+    },
+    {
+      "id": "escalator-2",
+      "position": {
+        "x": 31,
+        "y": 16
+      },
+      "tags": [
+        "escalator",
+        "label:Escalator to platform 2"
+      ]
+    },
+    {
+      "id": "stairwell",
+      "position": {
+        "x": 25.5,
+        "y": 10
+      },
+      "tags": [
+        "hazard",
+        "label:Open stairwell"
+      ]
+    },
+    {
+      "id": "tickets",
+      "position": {
+        "x": 12,
+        "y": 1.5
+      },
+      "tags": [
+        "label:Ticket machines"
+      ]
+    },
+    {
+      "id": "gates",
+      "position": {
+        "x": 19.5,
+        "y": 10
+      },
+      "tags": [
+        "label:Ticket gates"
+      ]
+    },
+    {
+      "id": "help-point",
+      "position": {
+        "x": 12,
+        "y": 18.5
+      },
+      "tags": [
+        "label:Help point"
+      ]
+    }
+  ],
+  "start": {
+    "position": {
+      "x": 9,
+      "y": 10
+    },
+    "heading": 0
+  },
+  "meta": {
+    "name": "Subway concourse",
+    "source": "Fictional floor plan drawn for SonarSight"
+  }
+}

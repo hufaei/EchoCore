@@ -4,16 +4,16 @@ Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acous
 
 Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
 
-> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. **EchoCrypt** is playable: three levels, synthesized sound, menus, and settings, built to the [`echo-crypt` spec](.kiro/specs/echo-crypt/) (see [`apps/echo-crypt/README.md`](apps/echo-crypt/README.md)). The owner's listening pass, playtest, and the browser manual checklists (including the deferred core audio and canvas checklists) are still pending. SonarSight does not exist yet, so its `dev` command below is a target.
+> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. **EchoCrypt** is playable: three levels, synthesized sound, menus, and settings, built to the [`echo-crypt` spec](.kiro/specs/echo-crypt/) (see [`apps/echo-crypt/README.md`](apps/echo-crypt/README.md)). **SonarSight** Mode B (preview a building) is built to the [`sonar-sight` spec](.kiro/specs/sonar-sight/) (see [`apps/sonar-sight/README.md`](apps/sonar-sight/README.md)). For both apps the owner's listening pass and playtest, SonarSight's blind test, and the browser manual checklists (including the deferred core audio and canvas checklists) are still pending.
 
-Live site, once the Pages workflow has run on `main`: <https://hufaei.github.io/EchoCore/> (landing page) and <https://hufaei.github.io/EchoCore/echo-crypt/> (EchoCrypt).
+Live site, once the Pages workflow has run on `main`: <https://hufaei.github.io/EchoCore/> (landing page), <https://hufaei.github.io/EchoCore/echo-crypt/> (EchoCrypt), and <https://hufaei.github.io/EchoCore/sonar-sight/> (SonarSight).
 
 ## What is in this repository
 
 | Path | What it is |
 | --- | --- |
 | `packages/core` | `@jltnoorg/echocore`, the shared skeleton SDK |
-| `apps/sonar-sight` | SonarSight, an accessibility tool for hearing charts and previewing buildings |
+| `apps/sonar-sight` | SonarSight, an accessibility tool for previewing a building's layout by ear |
 | `apps/echo-crypt` | EchoCrypt, a stealth-horror escape game played mostly by ear |
 | `.kiro/` | Specs, steering, custom agents, skills, and hooks used to build the project |
 
@@ -31,10 +31,10 @@ The core has zero runtime dependencies. It also defines the versioned `.echocore
 
 ### SonarSight
 
-A minimal, fully keyboard-operable lab tool with a one-key blackout mode for blind testing.
+A minimal, fully keyboard-operable lab tool with a one-key blackout mode for blind testing. It is a familiarization tool, not a navigation aid. See [`apps/sonar-sight/README.md`](apps/sonar-sight/README.md).
 
-- **Hear a chart (stretch goal).** Load stock, ECG, or custom CSV data and scan it with the arrow keys. Pitch follows the value, stereo pan follows the position, and threshold crossings sound an alert from the matching direction.
-- **Preview a building (MVP).** Load a floor plan of a hospital lobby, subway station, or mall, or import a `.echocore.json` scene. Walk and turn a virtual listener: walls ahead return crisp echoes, while exits, escalators, and hazards hum quietly through walls from their real direction.
+- **Preview a building (built).** Load a fictional clinic lobby or subway concourse, or import a `.echocore.json` scene. Walk and turn a virtual listener: walls ahead return crisp echoes, while exits chime, escalators hum, and hazards pulse quietly through walls from their real direction.
+- **Hear a chart (stretch goal, not built yet; [ADR-0002](docs/adr/0002-sonarsight-mvp-is-building-preview.md)).** Load stock, ECG, or custom CSV data and scan it with the arrow keys. Pitch follows the value, stereo pan follows the position, and threshold crossings sound an alert from the matching direction.
 
 ### EchoCrypt
 
@@ -83,7 +83,7 @@ pnpm install
 pnpm test                                  # builds the core first, then runs every package's tests
 pnpm --filter @jltnoorg/echocore build     # once before a dev server: apps read the core from its dist
 pnpm --filter echo-crypt dev
-pnpm --filter sonar-sight dev              # once SonarSight exists
+pnpm --filter sonar-sight dev
 ```
 
 ## Tech stack

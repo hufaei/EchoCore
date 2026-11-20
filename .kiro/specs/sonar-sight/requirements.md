@@ -151,7 +151,7 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 1. WHILE beacons are on, THE app SHALL play a looping beacon for each beacon among the 6 nearest beacons within 30 m of the listener, breaking distance ties by order in the scene file.
 2. THE app SHALL give each kind its own timbre: a soft chime for exits, a low hum for escalators, and a slow pulse for hazards.
 3. WHILE a beacon loop plays, THE app SHALL update its position, gain, and low-pass cutoff every frame from `spatialize` with the number of walls from `wallsBetween` and the app's beacon tuning.
-4. WHEN a beacon loop starts, THE app SHALL start it silent, ramp it up, and play an enter sound from the beacon; WHEN it ends, THE app SHALL ramp it to silence over 0.3 s, play an exit sound from the beacon, and only then stop the loop.
+4. WHEN a beacon loop starts, THE app SHALL start it silent, ramp it up, and play an enter sound from the beacon; WHEN it ends, THE app SHALL ramp it to silence over 0.3 s, play an exit sound from the beacon (except for the loops of a building that another load has just replaced), and only then stop the loop.
 5. THE app SHALL never hold more than 6 beacon loops, counting loops that are fading out.
 6. WHEN M is pressed, THE app SHALL toggle beacons on or off, play the matching on or off sound, update the side panel, and announce the new state.
 7. WHILE a ping or sweep is in progress, THE app SHALL lower the beacon bus by 3 dB, ramping down over 80 ms and back up over 300 ms after it ends.

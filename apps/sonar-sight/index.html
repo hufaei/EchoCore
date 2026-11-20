@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SonarSight</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="header">
+        <h1 class="app-name">SonarSight</h1>
+        <span id="header-building" class="header-building">No building loaded</span>
+        <button type="button" id="help-button" class="help-button"><span aria-hidden="true">?</span> Help</button>
+      </header>
+      <main class="main">
+        <div
+          id="explorer"
+          class="explorer"
+          tabindex="0"
+          role="application"
+          aria-label="Building explorer. Arrow keys move and turn, Space pings, Enter sweeps, W tells where you are. Press question mark for help."
+        >
+          <canvas id="sonar-canvas" class="explorer-canvas" aria-hidden="true"></canvas>
+          <canvas id="overlay-canvas" class="explorer-canvas" aria-hidden="true"></canvas>
+        </div>
+        <aside class="panel" aria-label="Status and controls">
+          <dl class="status">
+            <dt>Building</dt>
+            <dd id="status-building">None</dd>
+            <dt>Position (m)</dt>
+            <dd id="status-position">None</dd>
+            <dt>Facing</dt>
+            <dd id="status-facing">None</dd>
+            <dt>Beacons</dt>
+            <dd id="status-beacons">On</dd>
+            <dt>Last</dt>
+            <dd id="status-last">None</dd>
+          </dl>
+          <div id="controls" class="controls">
+            <button type="button" id="sample-clinic" aria-pressed="false">Clinic lobby</button>
+            <button type="button" id="sample-subway" aria-pressed="false">Subway concourse</button>
+            <button type="button" id="import-button">Import scene file</button>
+            <div class="volume">
+              <label for="volume">Volume</label>
+              <input type="range" id="volume" min="0" max="100" step="5" value="80" aria-valuetext="80 percent" />
+              <span id="volume-value" class="volume-value" aria-hidden="true">80</span>
+            </div>
+            <input
+              type="file"
+              id="import-input"
+              class="visually-hidden"
+              accept=".json,application/json"
+              tabindex="-1"
+              aria-hidden="true"
+            />
+          </div>
+          <section id="import-problems" class="import-problems" aria-labelledby="import-problems-title" hidden>
+            <h2 id="import-problems-title">Import problems</h2>
+            <p id="import-summary"></p>
+            <ul id="import-list"></ul>
+            <button type="button" id="import-dismiss">Dismiss</button>
+          </section>
+        </aside>
+      </main>
+      <footer class="footer">
+        <ul class="key-hints">
+          <li><kbd>Up/Down</kbd> step</li>
+          <li><kbd>Left/Right</kbd> turn</li>
+          <li><kbd>Space</kbd> ping</li>
+          <li><kbd>Enter</kbd> sweep</li>
+          <li><kbd>W</kbd> where am I</li>
+          <li><kbd>B</kbd> blackout</li>
+          <li><kbd>M</kbd> beacons</li>
+          <li><kbd>?</kbd> help</li>
+        </ul>
+      </footer>
+    </div>
+    <div id="blackout" class="blackout" aria-hidden="true" hidden>
+      <span class="blackout-label">Blackout on (B)</span>
+    </div>
+    <dialog
+      id="start-notice"
+      class="dialog"
+      aria-labelledby="start-title"
+      aria-describedby="start-headphones start-volume start-purpose"
+    >
+      <h2 id="start-title">Before you start</h2>
+      <p id="start-headphones">Headphones are recommended. SonarSight uses sound from all directions, including behind you.</p>
+      <p id="start-volume">Turn your device volume low before you start. You can raise it once you hear the first sound.</p>
+      <p id="start-purpose">
+        SonarSight is a familiarization tool for getting to know a building's layout before a visit. It is not a
+        navigation aid.
+      </p>
+      <button type="button" id="start-button" autofocus>Start</button>
+    </dialog>
+    <dialog id="help-dialog" class="dialog help-dialog" aria-labelledby="help-title">
+      <h2 id="help-title" tabindex="-1">SonarSight help</h2>
+      <div id="help-content"></div>
+      <button type="button" id="help-close" class="help-close">Close</button>
+    </dialog>
+    <div id="polite-region" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="assertive-region" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
+  </body>
+</html>

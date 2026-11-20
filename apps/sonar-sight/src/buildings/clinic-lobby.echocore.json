@@ -1,0 +1,316 @@
+{
+  "format": "echocore-scene",
+  "version": 1,
+  "bounds": {
+    "width": 24,
+    "height": 18
+  },
+  "walls": [
+    {
+      "id": "w-north",
+      "a": {
+        "x": 0,
+        "y": 0
+      },
+      "b": {
+        "x": 24,
+        "y": 0
+      }
+    },
+    {
+      "id": "w-east",
+      "a": {
+        "x": 24,
+        "y": 0
+      },
+      "b": {
+        "x": 24,
+        "y": 18
+      }
+    },
+    {
+      "id": "w-south",
+      "a": {
+        "x": 24,
+        "y": 18
+      },
+      "b": {
+        "x": 0,
+        "y": 18
+      }
+    },
+    {
+      "id": "w-west",
+      "a": {
+        "x": 0,
+        "y": 18
+      },
+      "b": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "w-rest-east",
+      "a": {
+        "x": 5,
+        "y": 0
+      },
+      "b": {
+        "x": 5,
+        "y": 3.5
+      }
+    },
+    {
+      "id": "w-rest-south",
+      "a": {
+        "x": 0,
+        "y": 5
+      },
+      "b": {
+        "x": 5,
+        "y": 5
+      }
+    },
+    {
+      "id": "w-desk-n",
+      "a": {
+        "x": 9,
+        "y": 5
+      },
+      "b": {
+        "x": 15,
+        "y": 5
+      }
+    },
+    {
+      "id": "w-desk-e",
+      "a": {
+        "x": 15,
+        "y": 5
+      },
+      "b": {
+        "x": 15,
+        "y": 6
+      }
+    },
+    {
+      "id": "w-desk-s",
+      "a": {
+        "x": 15,
+        "y": 6
+      },
+      "b": {
+        "x": 9,
+        "y": 6
+      }
+    },
+    {
+      "id": "w-desk-w",
+      "a": {
+        "x": 9,
+        "y": 6
+      },
+      "b": {
+        "x": 9,
+        "y": 5
+      }
+    },
+    {
+      "id": "w-corr-north",
+      "a": {
+        "x": 17,
+        "y": 0
+      },
+      "b": {
+        "x": 17,
+        "y": 7
+      }
+    },
+    {
+      "id": "w-corr-south",
+      "a": {
+        "x": 17,
+        "y": 10
+      },
+      "b": {
+        "x": 17,
+        "y": 18
+      }
+    },
+    {
+      "id": "w-rail",
+      "a": {
+        "x": 19.5,
+        "y": 14
+      },
+      "b": {
+        "x": 22.5,
+        "y": 14
+      }
+    },
+    {
+      "id": "w-pillar1-n",
+      "a": {
+        "x": 8.2,
+        "y": 9.2
+      },
+      "b": {
+        "x": 8.8,
+        "y": 9.2
+      }
+    },
+    {
+      "id": "w-pillar1-e",
+      "a": {
+        "x": 8.8,
+        "y": 9.2
+      },
+      "b": {
+        "x": 8.8,
+        "y": 9.8
+      }
+    },
+    {
+      "id": "w-pillar1-s",
+      "a": {
+        "x": 8.8,
+        "y": 9.8
+      },
+      "b": {
+        "x": 8.2,
+        "y": 9.8
+      }
+    },
+    {
+      "id": "w-pillar1-w",
+      "a": {
+        "x": 8.2,
+        "y": 9.8
+      },
+      "b": {
+        "x": 8.2,
+        "y": 9.2
+      }
+    },
+    {
+      "id": "w-pillar2-n",
+      "a": {
+        "x": 15.2,
+        "y": 9.2
+      },
+      "b": {
+        "x": 15.8,
+        "y": 9.2
+      }
+    },
+    {
+      "id": "w-pillar2-e",
+      "a": {
+        "x": 15.8,
+        "y": 9.2
+      },
+      "b": {
+        "x": 15.8,
+        "y": 9.8
+      }
+    },
+    {
+      "id": "w-pillar2-s",
+      "a": {
+        "x": 15.8,
+        "y": 9.8
+      },
+      "b": {
+        "x": 15.2,
+        "y": 9.8
+      }
+    },
+    {
+      "id": "w-pillar2-w",
+      "a": {
+        "x": 15.2,
+        "y": 9.8
+      },
+      "b": {
+        "x": 15.2,
+        "y": 9.2
+      }
+    }
+  ],
+  "emitters": [
+    {
+      "id": "exit-main",
+      "position": {
+        "x": 12,
+        "y": 17.5
+      },
+      "tags": [
+        "exit",
+        "label:Main entrance"
+      ]
+    },
+    {
+      "id": "stairs",
+      "position": {
+        "x": 21,
+        "y": 15.5
+      },
+      "tags": [
+        "hazard",
+        "label:Stairs down"
+      ]
+    },
+    {
+      "id": "reception",
+      "position": {
+        "x": 12,
+        "y": 6.6
+      },
+      "tags": [
+        "label:Reception desk"
+      ]
+    },
+    {
+      "id": "waiting",
+      "position": {
+        "x": 3,
+        "y": 13
+      },
+      "tags": [
+        "label:Waiting area"
+      ]
+    },
+    {
+      "id": "restrooms",
+      "position": {
+        "x": 2.5,
+        "y": 2.5
+      },
+      "tags": [
+        "label:Restrooms"
+      ]
+    },
+    {
+      "id": "consulting",
+      "position": {
+        "x": 20.5,
+        "y": 4
+      },
+      "tags": [
+        "label:Consulting rooms"
+      ]
+    }
+  ],
+  "start": {
+    "position": {
+      "x": 4.5,
+      "y": 9
+    },
+    "heading": -1.5707963267948966
+  },
+  "meta": {
+    "name": "Clinic lobby",
+    "source": "Fictional floor plan drawn for SonarSight"
+  }
+}

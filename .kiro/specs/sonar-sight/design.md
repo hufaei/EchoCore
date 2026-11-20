@@ -59,7 +59,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `text.ts` | pure | `cleanText`, `plural` |
 | `tags.ts` | pure | `Kind`, `KIND_PRIORITY`, `readKind`, `readLabel`, `landmarkName` |
 | `building.ts` | pure | `Building`, `Landmark`, `createBuilding`, `DEFAULT_START_HEADING` |
-| `import.ts` | pure | `MAX_IMPORT_BYTES`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, `ImportOutcome` |
+| `import.ts` | pure | `MAX_IMPORT_BYTES`, `sizeProblem`, `parseBuildingText`, `importSceneText`, `failedImport`, `importSummary`, `ImportOutcome` |
 | `motion.ts` | pure | `Explorer`, `createExplorer`, `headingOf`, `listenerOf`, `step`, `turn` |
 | `keymap.ts` | pure | `Command`, `KeyInput`, `KeyContext`, `KEY_BINDINGS`, `resolveKey`, `acceptRepeat` |
 | `words.ts` | pure | `describeBearing`, `formatDistance`, `compassName`, `compassDegrees`, `formatHeading`, `formatPosition`, `occlusionWords` |
@@ -74,7 +74,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `beacons.ts` | pure | `selectBeacons`, `BeaconDriver`, `createBeaconDriver`, `updateBeacons`, `forgetBeacon`, `beaconCue`, `loopId` |
 | `settings.ts` | pure | `VOLUME_KEY`, `parseStoredVolume`, `stepVolume` |
 | `help.ts` | pure | `helpModel` (key rows and audio mapping text, from `KEY_BINDINGS`) |
-| `synth/recipes.ts` | pure | `SoundId`, `RECIPES` (parameters of every sound as data) |
+| `synth/recipes.ts` | pure | `SoundId`, `SOUNDS` (variants, pitch offset, bus, level), `recipeFor(sound, variant)` (parameters of every sound as data) |
 | `synth/render.ts` | adapter | Renders recipes with `OfflineAudioContext` into a sound bank of `AudioBuffer`s |
 | `audio.ts` | adapter | Owns the `AudioEngine`; plays `SoundRequest`s; applies beacon actions; volume |
 | `overlay.ts` | adapter | Canvas sizing (device pixel ratio), the overlay canvas: landmark markers, listener, north indicator |
@@ -194,11 +194,11 @@ Rules:
 2. When an emitter carries several kind tags, the kind is the first of `hazard`, `exit`, `escalator` that it carries (`KIND_PRIORITY`). Safety information wins, then the way out.
 3. An emitter without a kind tag is a **silent landmark**: no sound, but it is announced by "where am I" and drawn when a ping reveals it. This is how map-scout marks a reception desk, a help point, or restrooms.
 4. **Label tags.** The core `Emitter` has only `id`, `position`, and `tags`, and `SceneMeta` belongs to the whole scene, so names travel in a tag. A tag that starts with exactly `label:` gives the display name: the text after the prefix, passed through `cleanText` (below). The first label tag whose cleaned text is not empty wins. Because a tag holds at most 32 characters (`SCENE_LIMITS.maxTagLength`), a label holds at most 26. Producers should write short names ("Main entrance", "Escalator to platform 1").
-5. Without a usable label, the name is the kind's name (`Exit`, `Escalator`, `Hazard`); for a silent landmark it is the id with `-`, `_`, and `.` replaced by spaces and cleaned (`info-desk` becomes `info desk`), or `Landmark` if that is empty.
+5. Without a usable label, the name is the kind's name (`Exit`, `Escalator`, `Hazard`); for a silent landmark it is the id with `-`, `_`, and `.` replaced by spaces and cleaned to 60 characters (`info-desk` becomes `info desk`), or `Landmark` if that is empty.
 6. Wall tags have no meaning in v1 and are ignored. Candidates for a later version (for example glass or doors) need a spec change first.
 7. SonarSight never rewrites a file, so unknown tags written by other tools (for example EchoCrypt level tags) survive.
 
-`cleanText(raw, maxLength)` removes C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, label 26, JSON error detail 160, one problem line 200.
+`cleanText(raw, maxLength)` first turns tab, line feed, and carriage return (U+0009, U+000A, U+000D) into spaces, so `Main\nentrance` reads `Main entrance`; it then removes the other C0 and C1 control characters (U+0000 to U+001F, U+007F to U+009F) and bidirectional controls (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), collapses every run of whitespace to one space, trims, and, when the result is longer than `maxLength`, keeps the first `maxLength - 1` UTF-16 code units and appends `…`. Lengths: building name 60, file name 60, landmark name from an id 60, label 26, JSON error detail 160, one problem line 200.
 
 ## Sample buildings
 
@@ -334,23 +334,31 @@ file chosen or dropped
 ```ts
 type ImportOutcome =
   | { readonly ok: true; readonly building: Building; readonly fileName: string }
-  | { readonly ok: false; readonly building: Building; readonly fileName: string; readonly problems: readonly string[] };
+  | {
+      readonly ok: false; readonly building: Building; readonly fileName: string;
+      readonly problems: readonly string[];   // the lines to show, at most 11
+      readonly problemCount: number;          // the number of problems found, for the summary
+    };
 
 function sizeProblem(fileName: string, byteLength: number): string | null;
 function parseBuildingText(text: string, fallbackName: string, serial: number):
-  { readonly ok: true; readonly building: Building } | { readonly ok: false; readonly problems: readonly string[] };
+  | { readonly ok: true; readonly building: Building }
+  | { readonly ok: false; readonly problems: readonly string[]; readonly problemCount: number };
+function importSummary(outcome: ImportOutcome & { readonly ok: false }): string; // the assertive summary
 function importSceneText(current: Building, fileName: string, text: string, serial: number): ImportOutcome;
 function failedImport(current: Building, fileName: string, problems: readonly string[]): ImportOutcome;
 ```
 
-- A failed outcome's `building` is `current` itself (the same object), so the caller has nothing to roll back (Property 5).
-- `baseName` is the cleaned file name with a trailing `.echocore.json` or `.json` removed (case-insensitive).
+- A failed outcome's `building` is `current` itself (the same object), so the caller has nothing to roll back (Property 5). `failedImport` sets `problemCount` to `problems.length`.
+- `<file>` in messages is `cleanText(fileName, 60)`. `baseName` is the raw file name with a trailing `.echocore.json` or `.json` removed (case-insensitive), then `cleanText(..., 60)`, so a long name keeps no extension fragment.
+- `parseBuildingText` uses `fallbackName` as `<file>` in its messages; `importSceneText` reports the same messages with the cleaned file name as `<file>` and passes `baseName` as the fallback name.
 - Messages (all cleaned text):
-  - Size: `<file> is <size> MB. SonarSight opens scene files up to 5 MB.` (size with one decimal).
-  - Empty text: `<file> is empty.`
+  - Size: `<file> is <size> MB. SonarSight opens scene files up to 5 MB.`, with `<size> = (byteLength / 1048576).toFixed(1)` (1 MB is 1,048,576 bytes, so the limit is exactly 5 MB).
+  - Read failure (`file.text()` rejects, for example a dropped folder or a file removed meanwhile): `<file> could not be read.`
+  - Empty text, including text of only whitespace (`text.trim() === ''`): `<file> is empty.`
   - Not JSON: `<file> is not valid JSON: <detail>.`
-  - Scene errors: one line per error, `<path>: <message>`, with `(file)` for the empty root path; at most `MAX_LISTED_PROBLEMS = 10` lines, then `and <n> more problems.` (`parseScene` returns at most 50).
-  - Summary for the assertive announcement: `Could not open <file>: <n> problem(s). The current building is still loaded.`
+  - Scene errors: one line per error, `<path>: <message>`, with `(file)` for the empty root path; at most `MAX_LISTED_PROBLEMS = 10` lines, then, when more were found, one more element `and <plural(m, 'more problem')>.` with `m` the number not listed (`and 1 more problem.`, `and 40 more problems.`). `parseScene` returns at most 50.
+  - Summary for the assertive announcement: `Could not open <file>: <plural(n, 'problem')>. The current building is still loaded.`, where `n` is the number of problems found: the number of scene errors (all of them, not the listed lines), or 1 for a size, read, empty, or JSON problem.
 - Drop handling: `dragover` and `drop` call `preventDefault` on the window. Only the first `File` of the drop is used; with more than one, the success or failure announcement ends with `Only the first file was opened.`. A drop with no file is ignored.
 - The file input has `accept=".json,application/json"`; the content is validated anyway.
 - The "Import problems" panel is a `<section>` with heading "Import problems", the summary, a `<ul>` of problem lines (each set with `textContent`), and a Dismiss button. It stays until dismissed (Dismiss or Esc) or until the next successful load.
@@ -394,7 +402,11 @@ Constants: `SONAR_RANGE_METERS = 20`, `PING_SPREAD_RADIANS = PI / 2`, `PING_RAY_
 
 ```ts
 interface SoundRequest { readonly sound: SoundId; readonly variant: number; readonly position: Vec2; readonly cue: SpatialCue }
-interface Reveal { readonly landmarkIndex: number; readonly startOffsetSeconds: number; readonly distance: number }
+interface Reveal {
+  readonly landmarkIndex: number;
+  readonly sectorIndex: number | null;        // null for a ping; the revealing sweep sector otherwise
+  readonly distance: number;                  // meters
+}
 interface PingPlan {
   readonly probe: ProbeResult;
   readonly sounds: readonly SoundRequest[];   // the ping sound, then one echo per audio-ray hit
@@ -434,9 +446,12 @@ function clockwiseOffset(bearing: number): number; // bearing >= 0 ? bearing : b
 - All 16 probes are computed when Enter is pressed, from the listener at that moment.
 - The sweep start sound plays at once. Sector `j` starts at `t0 + 0.2 + j * 0.125` s, so the sweep takes 2.075 s and `endsAfterSeconds = 0.2 + 15 * 0.125 + 0.15 = 2.225`.
 - Echo timing: a sweep echo has `delaySeconds = 0` in the plan, so distance is carried by pitch and level only. Adding the distance delay could reorder sectors (a near hit in sector `j + 1` could sound before a far hit in sector `j`), which would break "clockwise from the front".
-- Scheduling: each frame, every sector whose start time is within 0.05 s is handed over once: `sonar.pulse(sector.probe)` and, when it has an echo, `engine.playOneShot(buffer, position, { ...cue, delaySeconds: max(0, start - now) })`. At most two sweep echoes wait in the engine at any time, so the voice pool never steals a pending echo.
-- Visual timing: a sector's hits light up `d / PULSE_SPEED` after its echo (at most 0.6 s at 20 m). This lag is accepted: the order of sectors on screen equals the order of echoes, and farther walls still light up later, as in a ping.
-- A move, a turn, or a building load drops every sector that has not started and ends the ducking snapshot at that moment.
+- Scheduling: the echo and the pulse of a sector are handed over separately, because the core renderer starts a pulse's clock when `pulse` is called and has no scheduled start.
+  - Echo: each frame, every sector with an echo whose start time is within 0.05 s is handed to the engine once, with `engine.playOneShot(buffer, position, { ...cue, delaySeconds: max(0, start - now) })`, so the audio clock places it at its start time. At most two sweep echoes wait in the engine at any time, so the voice pool never steals a pending echo.
+  - Pulse: `sonar.pulse(sector.probe)` is called once, in the first frame with `now >= start`. That frame's `now` is the sector's actual pulse time, and the sector's reveals use it as their start (see "Reveals and markers"). The visual therefore lags its echo by at most one frame and never precedes it, except on a cancel (below); pulsing early would light walls up to 50 ms before the echo.
+- Visual timing: a sector's hits light up `d / PULSE_SPEED` after its pulse, so at most one frame plus `d / PULSE_SPEED` after its echo (at most 0.6 s at 20 m). This lag is accepted: the order of sectors on screen equals the order of echoes, and farther walls still light up later, as in a ping.
+- Late sectors: a sector that has not been handed over by `start + 0.05` s (the frame loop stalled, for example in a hidden tab) is dropped with its echo, pulse, and reveals, so a resumed sweep never releases its echoes together and out of order.
+- Cancel: a sector counts as started once it is handed over, that is from the first frame with `now >= start - 0.05`, whether or not it has an echo (a queued echo cannot be recalled from the engine). A move or a turn pulses at once every started sector that has not pulsed yet, with its reveals (the only case where a pulse comes up to 0.05 s early, so that no queued echo is left without its visual), drops every sector that has not started together with its reveals, and ends the ducking snapshot at that moment. A building load drops every remaining sector, because the old renderer and markers are cleared anyway.
 
 ### Busy rule and ducking
 
@@ -450,7 +465,7 @@ A landmark is revealed by a ping or a sweep when:
 - for a ping, `|relativeBearing(listener, position)| <= PI / 4`; for a sweep, always, in the sector `j = floor((clockwiseOffset(bearing) + PI / 16) / (PI / 8)) mod 16`,
 - and `wallsBetween(scene, listener.position, position) === 0`.
 
-The plan records `Reveal { landmarkIndex, startOffsetSeconds, distance }` (`0` for a ping, the sector's offset for a sweep). The overlay computes `revealAt = revealTime(t0 + startOffsetSeconds, distance, PULSE_SPEED)` and draws the marker with alpha `max(hitOpacity(now, revealAt, 0.3, fade), remembered ? 0.35 : 0)`, where `fade` is 1.2 s, or 0.6 s under reduced motion (the renderer's own rule), and `remembered` becomes true once `now >= revealAt`. Remembered markers are cleared when a building loads.
+The plan records `Reveal { landmarkIndex, sectorIndex, distance }` (`sectorIndex` is `null` for a ping, and the revealing sector's index for a sweep). The adapter hands a reveal to the overlay when its pulse is called. The overlay computes `revealAt = revealTime(pulseAt, distance, PULSE_SPEED)`, where `pulseAt` is the time `sonar.pulse` was actually called for that reveal (`t0` for a ping; for a sweep, the sector's actual pulse time from "Sweep", normally at or just after `t0 + sectors[sectorIndex].startOffsetSeconds`), so the marker lights up together with the renderer's hit, and draws the marker with alpha `max(hitOpacity(now, revealAt, 0.3, fade), remembered ? 0.35 : 0)`, (when a landmark is revealed again while its previous reveal is still fading, the overlay takes the larger of the two `hitOpacity` values, so a lit marker does not dip to the remembered level until the new pulse reaches it), where `fade` is 1.2 s, or 0.6 s under reduced motion (the renderer's own rule, decided by the same `reducedMotion` value the app passes to the renderer; see "Visual design"), and `remembered` becomes true once `now >= revealAt`. Remembered markers are cleared when a building loads.
 
 Landmarks are not revealed through walls. An occluded beacon is still heard, and its direction shows as an edge cue (see "Visual design").
 
@@ -473,7 +488,8 @@ type BeaconAction =
 function createBeaconDriver(): BeaconDriver;
 function updateBeacons(driver: BeaconDriver, nowSeconds: number, desired: readonly string[]): { readonly driver: BeaconDriver; readonly actions: readonly BeaconAction[] };
 function forgetBeacon(driver: BeaconDriver, id: string): BeaconDriver;
-function beaconCue(building: Building, landmark: Landmark, listener: Listener, duck: number): { readonly position: Vec2; readonly cue: SpatialCue };
+function beaconCue(building: Building, landmark: Landmark, listener: Listener, duck: number):
+  { readonly position: Vec2; readonly cue: SpatialCue; readonly spatialGain: number };
 ```
 
 `selectBeacons`: when `enabled` is false, `[]`. Otherwise the landmarks with a kind whose Euclidean distance from the listener is at most 30 m, sorted by distance and then by `index`, cut to the first 6, as loop ids. Loop ids include the building serial, so a new building's `exit-main` never resumes the old building's fading loop.
@@ -490,11 +506,11 @@ The driver enforces the budget on its own, whatever list it is given (Property 7
 The adapter applies actions:
 
 - `start`: `engine.startLoop(id, loopBuffer(kind), position, { ...cue, gain: 0 })`, then `engine.updateLoop(id, position, cue)` with the target cue in the same frame, and the `beaconEnter` sound at the beacon. When `startLoop` returns `false`, the adapter calls `forgetBeacon` so the id is retried next frame.
-- `release`: `engine.updateLoop(id, position, { ...cue, gain: 0 })` and the `beaconExit` sound at the beacon.
+- `release`: `engine.updateLoop(id, position, { ...cue, gain: 0 })` and the `beaconExit` sound at the beacon. A loop of a previous building (after a load) fades from its last cue without `beaconExit`, because its position means nothing relative to the new listener.
 - `stop`: `engine.stopLoop(id)`.
 - Every frame, every `playing` id gets `engine.updateLoop(id, position, beaconCue(...).cue)`.
 
-`beaconCue`: `s = spatialize(listener, position, wallsBetween(scene, listener.position, position), BEACON_TUNING)`; `cue = { ...s, gain: composeGain(s.gain, LEVEL[kind loop], BUS.beacon, duck) }`. `BEACON_TUNING` fixes the pitch at 1, so the loop stays in key.
+`beaconCue`: `s = spatialize(listener, position, wallsBetween(scene, listener.position, position), BEACON_TUNING)`; `cue = { ...s, gain: composeGain(s.gain, SOUNDS[loop sound of the kind].level, BUS.beacon, duck) }`; `spatialGain = s.gain`, the gain from distance and walls alone, before the sound level, the bus, and the duck. The edge cue strength uses `spatialGain` (see "Visual design"), so it reaches its full range and does not dip while beacons duck. `BEACON_TUNING` fixes the pitch at 1, so the loop stays in key.
 
 M toggles `beaconsOn` (default on, and on again after every building load). Turning beacons off releases every loop through the same driver, so each one plays its exit sound and fades.
 
@@ -565,7 +581,7 @@ Constants: `POLITE_INTERVAL_SECONDS = 0.8`, `ASSERTIVE_INTERVAL_SECONDS = 1.0`.
 - `submit` sets the channel's `pending` to `text` (replacing an older pending text: latest wins), then runs the channel's emit rule.
 - Emit rule: when `pending` is not `null` and (`lastEmitSeconds` is `null` or `now - lastEmitSeconds >= interval`), emit `pending` at `now`, set `lastEmitSeconds = now`, and clear `pending`.
 - `tick` runs the emit rule on both channels. The frame loop calls it every frame.
-- The adapter writes an emitted text to its region. To make a screen reader repeat identical text (R11.5), it first sets the region's `textContent` to `""` and sets the text in the next animation frame.
+- The adapter writes an emitted text to its region. To make a screen reader repeat identical text (R11.5), it first sets the region's `textContent` to `""` and sets the text 50 ms later with `setTimeout` (not the next animation frame, because a browser may update its accessibility tree only after animation-frame callbacks, so the empty state would be skipped). The throttle intervals (0.8 s and 1.0 s) are far longer than this gap, so two writes to one region never overlap.
 - The side panel's "Last" line is set at `submit` time, so it shows the latest message at once (R11.6).
 
 What is announced:
@@ -600,7 +616,7 @@ type KeyContext = 'explorer' | 'page' | 'dialog';
 function resolveKey(input: KeyInput, context: KeyContext): Command | null;
 ```
 
-`KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel:
+`KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel. Each entry holds one command, so the Shift row below is two entries (`Shift + Left arrow`, turn -6, "Turn left 90 degrees"; `Shift + Right arrow`, turn +6, "Turn right 90 degrees"):
 
 | Keys | Scope | Command | Help text |
 | --- | --- | --- | --- |
@@ -622,7 +638,7 @@ function resolveKey(input: KeyInput, context: KeyContext): Command | null;
 Rules:
 
 - `context` is `dialog` while the start notice or the help dialog is open (the adapter checks `dialog.open`); `explorer` when `document.activeElement` is the explorer or `document.body`; otherwise `page`. In `dialog` context `resolveKey` returns `null`; the native `<dialog>` handles Esc and Tab. In `page` context only global keys resolve, so arrows, Space, and Enter keep working on the slider and buttons.
-- Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it. Shift matters only for the arrows.
+- Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it (a layout that types `?` with AltGr reports Ctrl and Alt, so it falls under the modifier rule; the Help button covers it). Space is `key === ' '`. Shift matters only for Left and Right: Shift with Up or Down steps like Up or Down, and Shift with any other bound key gives that key's command.
 - Auto-repeat (`repeat: true`) resolves only for the arrows; the adapter then applies `acceptRepeat` with the step or turn interval. Every other key ignores repeats.
 - The adapter calls `preventDefault` for every resolved command, so Space and the arrows never scroll the page.
 - Tab and Shift+Tab are never handled; the browser moves focus. The help table adds one row for them: "Tab, Shift + Tab: move between controls".
@@ -698,9 +714,10 @@ The ratios are design targets; task 5.3 measures them (manual checklist). The ac
 
 - Fonts: `system-ui` for text at 16 px or more; `ui-monospace, "Cascadia Mono", Consolas, monospace` for data values, the footer hints, and canvas labels.
 - Focus: `outline: 2px solid var(--accent); outline-offset: 2px` on every focusable element, including the explorer.
-- Sonar canvas: `createSonarRenderer(canvas, { pixelsPerMeter: 24 * dpr, pulseSpeed: PULSE_SPEED, color: '#00e5ff' })`. The app owns sizing: a `ResizeObserver` sets both canvases' `width` and `height` to `Math.round(clientSize * devicePixelRatio)`; when the device pixel ratio changes, the renderer is disposed and created again with the new `pixelsPerMeter`.
+- Reduced motion is read once at startup, `reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches` (`false` where `matchMedia` is unavailable), and the same value is passed to every renderer the app creates and used for the overlay fade (shared conventions).
+- Sonar canvas: `createSonarRenderer(canvas, { pixelsPerMeter: 24 * dpr, pulseSpeed: PULSE_SPEED, color: '#00e5ff', reducedMotion })`, for the first renderer and for every recreation (building load, device pixel ratio change). The app owns sizing: a `ResizeObserver` sets both canvases' `width` and `height` to `Math.round(clientSize * devicePixelRatio)`; when the device pixel ratio changes, the renderer is disposed and created again with the new `pixelsPerMeter`.
 - Overlay canvas, redrawn each frame (cleared to transparent): revealed landmark markers (beacons as a filled 5 px accent dot with a 1.5 px ring; silent landmarks as a 4 px hollow `--text` circle; the name in 12 px monospace `--muted`, 8 px to the right), the listener as a 12 px accent triangle at the center pointing up, and a 12 px monospace `N` placed 16 px inside the canvas edge toward north (relative bearing `normalizeAngle(-PI / 2 - heading)`). Positions come from `worldToScreen(listener, point, width, height, 24 * dpr)`. A glow uses CSS `filter: drop-shadow` on the overlay canvas.
-- Direction cues (`sonar.setDirectionCues`, every frame): one per playing beacon, `{ bearing: cue.bearing, strength: 0.15 + 0.45 * clamp01(cue.gain / BEACON_TUNING.maxGain), color: '#e6e8eb' }`, and during a bump flash one accent cue at bearing `0` (forward) or `PI` (back) with strength falling linearly from 1 to 0 over 0.4 s.
+- Direction cues (`sonar.setDirectionCues`, every frame): one per playing beacon, `{ bearing: cue.bearing, strength: 0.15 + 0.45 * clamp01(spatialGain / BEACON_TUNING.maxGain), color: '#e6e8eb' }` with `cue` and `spatialGain` from `beaconCue`, so the strength runs from 0.15 to 0.6 (the composed `cue.gain` already carries the level, the bus, and the duck, and would cap the strength near 0.31), and during a bump flash one accent cue at bearing `0` (forward) or `PI` (back) with strength falling linearly from 1 to 0 over 0.4 s.
 - Reduced motion: the renderer omits rings and halves its fade, and the overlay matches the halved fade. Every reveal, marker, edge cue, and bump flash stays, because each one carries information. The app has no decorative motion of its own.
 
 ## Sound design
@@ -735,14 +752,14 @@ export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const
 
 - A gentler rolloff (0.5) keeps far echoes and beacons audible; a rear factor of 0.1 makes sources behind clearly duller (20 kHz becomes 2 kHz, and with one wall 300 Hz, the tuning's floor), so "behind" has a timbre (R15.6). Beacons through one wall fall to a 2 kHz cutoff and 0.4 gain. These are starting values for the listening pass (task 6.1).
 - `composeGain(...factors)`: each factor is clamped to `[0, 1]` (`NaN` becomes `0`), and the result is their product, so it is always in `[0, 1]` (R15.5, Property 8).
-- `duckFactor(now, snapshot)` with `snapshot = { startSeconds, endSeconds } | null`: `1` without a snapshot, before `startSeconds`, or after `endSeconds + 0.3`; a linear ramp from 1 to 0.708 over `[startSeconds, startSeconds + 0.08]`; `0.708` until `endSeconds`; a linear ramp back to 1 over `[endSeconds, endSeconds + 0.3]`. The busy rule allows one snapshot at a time. The factor multiplies only beacon loop gains.
+- `duckFactor(now, snapshot)` with `snapshot = { startSeconds, endSeconds } | null`: `1` without a snapshot, before `startSeconds`, or after `endSeconds + 0.3`; a linear ramp from 1 to 0.708 over `[startSeconds, startSeconds + 0.08]`; `0.708` until `endSeconds`; a linear ramp back to 1 over `[endSeconds, endSeconds + 0.3]`. Formally, `duckFactor = max(down(now), up(now))`, where `down` is 1 until `startSeconds`, falls linearly to 0.708 at `startSeconds + 0.08`, and stays there, and `up` is 0.708 until `endSeconds`, rises linearly to 1 at `endSeconds + 0.3`, and stays there. This equals the description above for snapshots of at least 80 ms, and for a shorter snapshot (a cancelled sweep) it stays continuous and inside `[0.708, 1]`. The busy rule allows one snapshot at a time. The factor multiplies only beacon loop gains.
 
 ### Cues
 
-- `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(LEVEL[sound], BUS[bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
-- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, LEVEL[sound], BUS[bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
-- `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, LEVEL.echo, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
-- `VariantPicker.next(sound)` returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
+- `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
+- `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
+- `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, SOUNDS.echo.level, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
+- `VariantPicker.next(sound)` returns `{ variant: 0, pitchFactor: 1, levelFactor: 1 }` for a sound whose randomization is "none" in the sound table (`start`, `error`, and the loops). Otherwise it returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
 
 ### Sound table
 
@@ -750,7 +767,7 @@ All sounds are mono, 48 kHz, synthesized at startup (R15.1). Every one-shot has 
 
 | Sound id | Trigger | Recipe | Variants | Randomization | Position and tuning | Bus | Level |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ping` | Space accepted | Sine glide D6 to A5 over 40 ms, 2 ms attack, exponential decay (time constant 30 ms), 120 ms; seed sets a 2nd harmonic (0 to 15 %) and a 3 ms low-passed noise click (-30 to -24 dB) | 3 | pitch +/-1 %, level 0 to -1.5 dB | head-locked | sonar | 0.35 |
+| `ping` | Space accepted | Sine glide D6 to A5 over 40 ms, 2 ms attack, exponential decay (time constant 30 ms), 120 ms; seed sets a 2nd harmonic (0 to 15 %) and a 3 ms low-passed noise click (-30 to -24 dB; 7 ms with the renderer's 5 ms end fade to silence, which every struck part ends with) | 3 | pitch +/-1 %, level 0 to -1.5 dB | head-locked | sonar | 0.35 |
 | `echo` | Each ping audio-ray hit; each sweep sector hit | Bell-like tone on D5: partials 1, 2, 3 at 1, 0.3, 0.1 (each +/-30 % by seed), 3 ms attack, decay constant 45 ms (+/-15 % by seed), 200 ms, 2-pole low-pass at 5 kHz | 4 | pitch: quantized cue pitch x (1 +/- 1 %), level 0 to -1.5 dB | hit point, `ECHO_TUNING`; ping keeps the cue delay, sweep none | sonar | 0.7 |
 | `sweepStart` | Enter accepted | Two soft sines, D5 then A5, 60 ms each, overlapping 20 ms, 5 ms attack | 3 | pitch +/-1 %, level | head-locked | sonar | 0.3 |
 | `step` | Accepted step | Noise burst 50 ms band-passed 300 to 1500 Hz, 2 ms attack, decay constant 15 ms, plus a 90 Hz sine thump of 30 ms at -12 dB | 4 | pitch +/-3 %, level | head-locked | ui | 0.25 |
@@ -783,7 +800,7 @@ Notes:
 
 ## Volume and settings
 
-- `VOLUME_KEY = 'sonar-sight.volume'`. `parseStoredVolume(raw: string | null): number` returns `Number(raw)` rounded to the nearest 0.05 when it is a finite number in `[0, 1]`, and `0.8` otherwise. Reading and writing `localStorage` is wrapped in `try`/`catch`; when storage is unavailable, the app uses 0.8 and does not persist.
+- `VOLUME_KEY = 'sonar-sight.volume'`. `parseStoredVolume(raw: string | null): number` returns `0.8` when `raw` is `null` or `raw.trim() === ''` (`Number` turns both into `0`, which would mute a first visit; `trim` strips exactly the characters `Number` ignores); otherwise `Number(raw)` rounded to the nearest 0.05 when it is a finite number in `[0, 1]`, and `0.8` otherwise. Reading and writing `localStorage` is wrapped in `try`/`catch`; when storage is unavailable, the app uses 0.8 and does not persist.
 - The slider is `<input type="range" min="0" max="100" step="5">` labeled "Volume", with `aria-valuetext="<n> percent"`. On `input` it stores the value and, when the engine exists, calls `engine.setMasterGain(value / 100)` (the engine ramps, so dragging does not click).
 - `stepVolume(current, delta)` returns `clamp01(Math.round((current + delta) * 20) / 20)`. The `-`, `=`, and `+` keys use it, move the slider, store the value, call `setMasterGain`, play `uiTick`, and announce `Volume <n> percent.`
 - `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound on.
@@ -793,9 +810,9 @@ Notes:
 1. On load: render the shell, open the start notice, start rendering the sound bank.
 2. Start (click or key on the button): create the engine in the handler (on failure, announce "audio unavailable" and continue silently); close the notice; await the sound bank (a failed render is treated as audio unavailable); load the Clinic lobby; create the sonar renderer; start the renderer and the frame loop; focus the explorer; play `start`; announce the building.
 3. If `engine.context.state` is still `suspended` after Start, the next handled key calls `engine.resume()`.
-4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand over due sweep sectors; `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
-5. Building load: cancel the sweep, release every loop through the driver (with `desired = []` for the old serial, then the new building's list next frame), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
-6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`.
+4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand sweep echoes due within 0.05 s to the engine, and pulse the sectors with `now >= start` (see "Sweep"); `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
+5. Building load: cancel the sweep, release every loop of the old building through the driver (the next `updateBeacons` call desires only the new building's ids, which carry the new serial, so it releases the old loops and starts new ones within the budget), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
+6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`. A `pageshow` with `persisted: true` (a page restored from the back/forward cache after that teardown) reloads the page, so it starts again from the notice.
 
 ## Error handling
 
@@ -830,7 +847,7 @@ _Requirements: R10.4, R10.5_
 
 ### Property 2: the announcement throttle respects its bounds
 
-For every sequence of up to 200 operations at non-decreasing times, each a `submit` (random text from a small pool, so repeats occur, and a random priority) or a `tick`: any two consecutive polite emissions satisfy `t2 - t1 >= 0.8`, and any two consecutive assertive emissions satisfy `t2 - t1 >= 1.0` (exact comparisons, the same arithmetic the module uses); every emitted text is the latest text submitted on its channel before the emission; and after the sequence, a `tick` at `last time + 1.0` leaves no pending text on either channel and emits each channel's latest text if it was not yet emitted. Together with the minimum spacing, this bounds any window of length `W` to at most `floor(W / interval) + 1` emissions per channel.
+For every sequence of up to 200 operations at non-decreasing times, each a `submit` (random text from a small pool, so repeats occur, and a random priority) or a `tick`: any two consecutive polite emissions satisfy `t2 - t1 >= 0.8`, and any two consecutive assertive emissions satisfy `t2 - t1 >= 1.0` (exact comparisons, the same arithmetic the module uses); every emitted text is the latest text submitted on its channel before the emission; and after the sequence, a `tick` at `last time + 1.0` leaves no pending text on either channel and emits each channel's latest text if it was not yet emitted. Times are generated on a grid of 2^-10 s, so `last time + 1.0` is exact; with arbitrary doubles, `(t + 1.0) - t` can round to just below 1.0, and a correct throttle would then wait one more frame. Together with the minimum spacing, this bounds any window of length `W` to at most `floor(W / interval) + 1` emissions per channel.
 
 _Requirements: R11.3, R11.4_
 
@@ -848,7 +865,7 @@ _Requirements: R6.1, R6.2, R6.3, R6.4, R6.5_
 
 ### Property 4: turns stay normalized and compose exactly
 
-For every start heading in `(-PI, PI]` and every sequence of up to 60 turns from `{-6, -1, 1, 6}` applied to `createExplorer(building)`: `headingOf` of the result is in `(-PI, PI]`, `headingSteps` is an integer in `[0, 24)`, and `headingOf(result) === normalizeAngle(start + k * PI / 12)` with `k` the sum of the turns modulo 24 in `[0, 24)`. In addition, applying 24 turns of `+1` (or 4 turns of `+6`) to any explorer in the sequence returns a heading `===` to its heading before those turns.
+For every start heading in `(-PI, PI]` and every sequence of up to 60 turns from `{-6, -1, 1, 6}` applied to `createExplorer(building)`: `headingOf` of the result is in `(-PI, PI]`, `headingSteps` is an integer in `[0, 24)`, and `headingOf(result) === normalizeAngle(start + k * TURN_STEP_RADIANS)` with `k` the sum of the turns modulo 24 in `[0, 24)` and `TURN_STEP_RADIANS = PI / 12` (written as a product with the constant, as `headingOf` computes it, because `k * PI / 12` rounds differently in floating point for some `k`). In addition, applying 24 turns of `+1` (or 4 turns of `+6`) to any explorer in the sequence returns a heading `===` to its heading before those turns.
 
 _Requirements: R6.6, R6.7_
 
@@ -885,7 +902,7 @@ _Requirements: R15.5, R15.8, R9.3_
 
 | Module | Cases |
 | --- | --- |
-| `text` | Control characters, U+202E, and U+2066 are removed; whitespace runs collapse; truncation at 26 keeps 25 code units plus `…`; `plural(1, 'landmark')` and `plural(2, ...)` |
+| `text` | Tab, line feed, and carriage return become spaces; other control characters, U+202E, and U+2066 are removed; whitespace runs collapse; truncation at 26 keeps 25 code units plus `…`; `plural(1, 'landmark')` and `plural(2, ...)` |
 | `tags` | `exit` gives exit; `Exit` and `exits` give no kind; `["escalator", "hazard"]` gives hazard; `["exit", "escalator"]` gives exit; `label:Main entrance` names it; `label:` and `label:   ` are skipped for the next label tag; a label with HTML such as `<img src=x>` stays literal text; no label gives `Exit`, or `info desk` for id `info-desk`, or `Landmark` for id `---` |
 | `building` | No `start` gives the bounds center facing north; `meta.name` wins over the file name; an empty name falls back to `Imported building`; landmarks keep file order and indexes |
 | `import` | A file of 5,242,881 bytes is refused with the size message and 5,242,880 is not; empty text; truncated JSON; `version: 2` gives `version: unsupported version 2; this build reads version 1`; a root error uses `(file)`; 50 errors list 10 lines plus `and 40 more problems.`; a file name with `.echocore.json` and `.JSON` endings gives the right base name |
@@ -898,9 +915,9 @@ _Requirements: R15.5, R15.8, R9.3_
 | `scale` | `quantizeToScale` at 1.5 gives `2 ** (7 / 12)`; at 0.75 gives `2 ** (-5 / 12)`; at 1 gives 1; the distance bands in the table (3.3 m gives A5, 3.5 m gives F#5) |
 | `mixer` | `composeGain(0.5, NaN)` is `0`; `composeGain(2, 0.5)` is `0.5`; `duckFactor` at the start, mid-ramp, hold, mid-recovery, and after |
 | `variants` | Over 1000 picks per pool, no variant repeats back to back and every variant appears; `levelFactor` is in `[10 ** (-1.5 / 20), 1]`; `pitchFactor` is within the pool's percent; the same seed gives the same sequence |
-| `sonar-plan` | A wall 5 m ahead gives 7 echoes, all with the F#5 ratio, the center echo with delay 0.15 s (off-axis rays hit at `5 / cos(theta)`, so later); no walls gives only the ping sound; a landmark 30 degrees off center is revealed and one 50 degrees off is not; a landmark behind a wall is not revealed; `endsAfterSeconds` for a ping and a sweep |
+| `sonar-plan` | A wall 5 m ahead gives 7 echoes, all with the F#5 ratio, the center echo with delay 0.15 s (off-axis rays hit at `5 / cos(theta)`, so later); no walls gives only the ping sound; a landmark 30 degrees off center is revealed and one 50 degrees off is not; a landmark behind a wall is not revealed; a ping reveal has `sectorIndex: null`; a sweep reveals a landmark at relative bearing 90 degrees with `sectorIndex` 4 and one at -22.5 degrees with `sectorIndex` 15; `endsAfterSeconds` for a ping and a sweep |
 | `beacons` | The 7th-nearest beacon is not selected; a beacon at 30.5 m is not selected; beacons off gives `[]`; a releasing beacon desired again gives `resume`, not `start`; the full budget defers a start until a release has stopped; loop ids differ between two loads of the same file |
-| `settings` | `parseStoredVolume` of `null`, `""`, `"abc"`, `"-0.1"`, `"1.2"`, `"0.73"` (gives 0.75), `"1"`; `stepVolume(0.95, 0.1)` is 1 and `stepVolume(0.05, -0.1)` is 0 |
+| `settings` | `parseStoredVolume` of `null`, `""`, and `"  "` gives 0.8; `"abc"`, `"-0.1"`, and `"1.2"` give 0.8; `"0.73"` gives 0.75; `"0"` gives 0; `"1"` gives 1; `stepVolume(0.95, 0.1)` is 1 and `stepVolume(0.05, -0.1)` is 0 |
 | `synth/recipes` | Every recipe has an attack of at least 0.002 s, a variant count matching the sound table, a level and bus; loop frequencies give whole cycles per loop length |
 | `help` | `helpModel()` lists every `KEY_BINDINGS` row and the Tab row; the audio mapping section mentions every beacon kind |
 
@@ -958,7 +975,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] Landmarks appear when the pulse reaches them, then stay as faint markers; landmarks behind walls do not appear.
 - [ ] Each playing beacon shows an edge cue toward it; a bump flashes the edge on its side.
 - [ ] The N indicator and the listener marker are always visible; the view rotates with the listener.
-- [ ] With reduced motion enabled in Windows, rings disappear but every reveal, marker, and cue remains.
+- [ ] With reduced motion enabled in Windows (reload the page after changing the setting, because the app reads it once at startup), rings disappear but every reveal, marker, and cue remains.
 
 ### Import errors
 
