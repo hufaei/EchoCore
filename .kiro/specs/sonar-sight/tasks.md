@@ -205,59 +205,72 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R5.1, R5.2, R5.4_
   - [ ] 7.5 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, the reviewer's whole-app review finds no blocking issues, and after the merge to `main` the Pages deployment item passes
 
-- [ ] 8. Learn and Test: the study browser and the pointing practice (pure logic)
-  - [ ] 8.1 Add the `landmark` sound
+- [x] 8. Learn and Test: the study browser and the pointing practice (pure logic)
+  - [x] 8.1 Add the `landmark` sound
     - In `src/synth/recipes.ts`: add `'landmark'` to `SoundId`, its `SOUNDS` entry (3 variants, bus `beacon`, level 0.45, pitch randomization +/-1 %), and its recipe from the design's sound table (a soft wooden knock on F#5). Seeds are `hashSeed('landmark') + variantIndex` like every sound. `synth/render.ts` should need no change; if the recipe schema lacks a field the recipe needs, extend the schema in the smallest way.
     - `test/recipes.test.ts`: cover the new sound by the same rules as the others (attack at least 2 ms, variant count equal to the sound table, level and bus present). If the test already iterates over every `SoundId`, only its expected table changes.
     - _Requirements: R15.1, R15.3, R15.4, R15.7_
-  - [ ] 8.2 Write the study tests
+  - [x] 8.2 Write the study tests
     - `test/study.test.ts`: the `study` row of the example tests, and `test/study.property.test.ts`: Properties 9 and 10, tagged `// sonar-sight Property N: <name>`. Add the generators they need to `test/arbitraries.ts` (buildings with at least one landmark and listeners at several headings at one position).
     - `test/where-am-i.test.ts`: add cases for `landmarkWords` and `landmarkPhrase`; at both sample starts, each landmark phrase in the expected `whereAmI` text equals `landmarkPhrase(...) + '.'`.
     - Extend `test/gains.property.test.ts` (Property 8) with `landmarkSound` for every landmark of the generated building.
     - Write the tests from the spec against stubs that fail. If an expected value in the `study` row (for example the Clinic lobby compass order) disagrees with the geometry, stop and raise it with the owner; never edit the expectation to match the code.
     - _Requirements: R17.2 to R17.8_
     - _Properties: 8, 9, 10_
-  - [ ] 8.3 Implement `study.ts` and the `where-am-i.ts` exports
+  - [x] 8.3 Implement `study.ts` and the `where-am-i.ts` exports
     - `config.ts`: `AT_PLACE_METERS`, `PIN_HOLD_SECONDS`, `PIN_FADE_SECONDS`, `PIN_CUE_SECONDS`, `PIN_CUE_STRENGTH` per the design's "Study" section.
     - `study.ts`: `compassAngle`, `placesClockwise`, `stepCursor`, `faceSteps`, `landmarkSound`, `placeRows`, `KindLabel`, `PlaceRow`. `where-am-i.ts`: export `landmarkWords` and `landmarkPhrase`, and build `whereAmI` from `landmarkPhrase` with unchanged output. Pure modules only: no DOM, no Web Audio types.
     - _Requirements: R17.2 to R17.7_
-  - [ ] 8.4 Write the practice tests
-    - `test/practice.test.ts`: the `practice` row of the example tests, and `test/practice.property.test.ts`: Properties 11 and 12.
+  - [x] 8.4 Write the practice tests
+    - `test/practice.test.ts`: the `practice` and `practice (view)` rows of the example tests, and `test/practice.property.test.ts`: Properties 11 and 12.
     - _Requirements: R18.1, R18.2, R18.4 to R18.7_
     - _Properties: 11, 12_
-  - [ ] 8.5 Implement `practice.ts`
-    - `startPractice`, `currentTarget`, `isFinished`, `answerPractice`, `practiceScore`, `startText`, `answerText`, and the constants, per the design's "Practice" section, using `createRng` from `rng.ts` for the shuffle. Pure module.
+  - [x] 8.5 Implement `practice.ts`
+    - `startPractice`, `currentTarget`, `isFinished`, `answerPractice`, `practiceScore`, `startText`, `answerText`, `practiceView`, and the constants, per the design's "Practice" section, using `createRng` from `rng.ts` for the shuffle. Pure module.
     - _Requirements: R18.1, R18.2, R18.4 to R18.7_
-  - [ ] 8.6 Write the keymap and help tests
+  - [x] 8.5b Add `practiceView` (tests first, then code)
+    - Tests in `test/practice.test.ts` (the `practice (view)` row), then `practiceView` in `practice.ts`: the Practice card text as a pure function, so the DOM adapter holds no wording.
+    - _Requirements: R18.6, R18.7, R19.2_
+  - [x] 8.6 Write the keymap and help tests
     - `test/keymap.test.ts`: the `keymap` (study) row. `test/help.test.ts`: the `help` rows (the study and practice section, and `stageModel`).
     - _Requirements: R12.1, R12.2, R12.4, R19.2_
-  - [ ] 8.7 Implement the commands, the bindings, and `stageModel`
+  - [x] 8.7 Implement the commands, the bindings, and `stageModel`
     - `keymap.ts`: the `place`, `face`, and `practice` commands; the new `KEY_BINDINGS` rows and the `stage`, `cap`, and `short` fields on every row per the design's "Keyboard" table; `resolveKey` for `,`, `.`, F, and P under the existing rules. The Enter row's help text names the practice answer.
     - `help.ts`: `stageModel()` and the new help sections per "Help panel content".
     - _Requirements: R12.1, R12.2, R12.4, R19.2_
-  - [ ] 8.8 Checkpoint: `pnpm typecheck` and `pnpm test` pass
+  - [x] 8.8 Checkpoint: `pnpm typecheck` and `pnpm test` pass
 
-- [ ] 9. The signage look and the wiring of Learn and Test
-  - [ ] 9.1 Write the contrast test
-    - `test/contrast.test.ts`: import `../src/style.css?raw`, read the custom properties of `:root`, compute the WCAG contrast ratio, and assert every pair of the design's "Visual design" token table at its stated ratio or better (4.5 for text, 3 for control borders and the focus ring). The test fails until 9.2 adds the tokens.
+- [x] 9. The signage look and the wiring of Learn and Test
+  - [x] 9.1 Write the contrast test
+    - `test/contrast.test.ts`: read `../src/style.css` from disk (a `?raw` import of a CSS file comes back empty under this Vitest setup, so the test loads the file with `node:fs`), read the custom properties of `:root`, compute the WCAG contrast ratio, and assert that every text and control pair of the design's "Visual design" token table meets WCAG 2.2 AA (4.5:1 for text, 3:1 for control borders and the focus ring). The table's ratios are design targets; the test asserts the WCAG thresholds. The test fails until 9.2 adds the tokens.
     - _Requirements: R14.7, R19.5_
-  - [ ] 9.2 Rewrite the shell: `index.html`, `src/style.css`, and `ui.ts`
+  - [x] 9.2 Rewrite the shell: `index.html`, `src/style.css`, and `ui.ts`
     - Build the structure of "Screen layout and focus order" and the tokens, type, and component rules of "Visual design"; follow `ui-mock.html` for proportions. Keep every element id that `main.ts` uses unless this task renames it and fixes the references; add the stage strip, the places list, the building name heading, the practice card, the "You are here" list, and the caption bar (the old Last line). Remove the footer key hints; the stage strip replaces them. Restyle the start and help dialogs.
     - `ui.ts`: extend `Shell`; add `renderStages(container, model)`, `renderPlaces(list, rows)`, and `renderPractice(card, view)`, each with data in and DOM out and no rules. All text goes in through `textContent`.
     - `main.ts` may change only as far as the renamed elements require, and it must keep compiling and behaving as before; task 9.4 adds the new features.
     - _Requirements: R12.6, R14.1, R14.6, R14.9, R19.1 to R19.4, R19.6 to R19.8_
-  - [ ] 9.3 Recolor the scope and add pins in the overlay
+  - [x] 9.3 Recolor the scope and add pins in the overlay
     - `config.ts`: `SONAR_COLOR = '#ffd23f'` and the scope palette constants. `overlay.ts`: draw with that palette; add `pin(landmarkIndex, nowSeconds)` (ring and name chip with hold and fade, 0.25 s fade under reduced motion, also for a landmark behind walls, leaving a remembered marker) and `setMarkersVisible(visible)` (hides markers, names, and remembered markers, but not pins).
     - _Requirements: R14.2 to R14.4, R14.8, R17.4, R18.6, R18.8_
-  - [ ] 9.4 Wire Learn and Test into `main.ts`
+  - [x] 9.4 Wire Learn and Test into `main.ts`
     - Dispatch `place`, `face`, and `practice`; treat the `sweep` command as the answer while a practice runs; refuse the listed commands with one announcement; keep `cursor`, `practice`, and `lastResult`; turn beacons off and restore them; start pins and the pin edge cue (bearing recomputed every frame); render the places list on every accepted step or turn, load, and cursor change, and the practice card on every practice change; mark the Test stage; hide the Places card during a practice; make `F` turn through the same routine as every turn, with its own announcement; reset everything on a building load; use `Math.random() * 2 ** 32 >>> 0` for the practice seed; change the building-loaded sentence per the design's announcement table; set `BEACON_CUE_COLOR` to `#f3efe6`.
     - Every adapter rule stays in the pure modules; `main.ts` only wires them.
     - _Requirements: R17.1 to R17.8, R18.1 to R18.11, R19.2_
-  - [ ] 9.5 Docs in sync for the new product shape
+  - [x] 9.4a Review follow-up: write the tests for `isAtPlace` and `isRefusedInPractice`
+    - Two rules that a review found untested inside `main.ts`: the "stands on the place" threshold and the practice refusal list. Tests in `test/study.test.ts` and `test/practice.test.ts`, written before the code.
+    - _Requirements: R17.6, R18.3_
+  - [x] 9.4b Review follow-up: apply the review decisions
+    - Move the two rules into `study.ts` and `practice.ts`; place the browse and answer sounds from the current facing (`syncView`); clear stale pins when a practice starts (`Overlay.clearPins`); keep the practice question from being replaced by a later polite message (`PRACTICE_TEXT_HOLD_SECONDS`); refuse a held key once; small nits. Design: "Study", "Practice", open question 17.
+    - _Requirements: R17.4, R18.3, R18.6, R18.8_
+  - [x] 9.5 Docs in sync for the new product shape
     - Use the `jl-doc-steward` skill. Write ADR-0006 "SonarSight is a Learn, Walk, Test tool with its own signage look" in `docs/adr/` with the template and the index row. Context: both apps shared one interaction pattern (first-person walk, ping, binaural sources through walls). Decision: SonarSight adds Learn (browse and face places) and Test (a pointing practice), and a light signage board with amber pulses. Alternatives: a building audibility audit (the listener is a grid), a top-down map mode, and chart mode (Mode A). Consequences and risks: practice is deliberately small; the top-down map is possible later; the core is unchanged.
     - Update `apps/sonar-sight/README.md` (keys generated from `KEY_BINDINGS`, the three steps, the look), `.kiro/steering/sonar-sight.md` (visual style and keys), `.kiro/steering/product.md` (Mode B paragraph), `docs/product-brief.md` section 5 (keys, wireframe, the in-app form of the success criterion), the root `README.md`, and the SonarSight card text in `site/index.html` if it describes the old look. Docs describe what the code does today.
     - _Requirements: R19.1, R19.3_
-  - [ ] 9.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and the reviewer's review of groups 8 and 9 finds no blocking issues
+  - [x] 9.6 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and the reviewer's review of groups 8 and 9 finds no blocking issues
+- [x] 10. Finer turning, plus and minus for places, Page Up and Down for volume
+  - [x] 10.1 Owner-requested change set, done directly without new tests: a turn press is 5 degrees (72 headings) and holding the key keeps turning at about 100 degrees per second; `-` and `+` (and `=`) browse places; Page Up and Page Down set the volume; the places list is redrawn at most once per frame. Existing assertions that encoded the old values were updated; docs were synced. Design: "Movement and turning", "Keyboard", open questions 14 and 18.
+    - _Requirements: R6.6, R6.7, R6.8, R12.2, R12.8, R17.2, R17.3, R17.5_
+
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each test task before its implementation task, and each test-first pair leaves failing tests until its implementation lands.
@@ -304,9 +317,10 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     { "id": 21, "tasks": ["5.4"] },
     { "id": 27, "tasks": ["8.1", "8.2", "8.6", "9.1"] },
     { "id": 28, "tasks": ["8.3", "8.4", "8.7"] },
-    { "id": 29, "tasks": ["8.5"] },
+    { "id": 29, "tasks": ["8.5", "8.5b"] },
     { "id": 30, "tasks": ["9.2", "9.3"] },
-    { "id": 31, "tasks": ["9.4"] },
+    { "id": 31, "tasks": ["9.4", "9.4a"] },
+    { "id": 33, "tasks": ["9.4b"] },
     { "id": 32, "tasks": ["9.5"] },
     { "id": 22, "tasks": ["6.1", "6.2"] },
     { "id": 23, "tasks": ["6.3"] },

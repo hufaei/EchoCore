@@ -5,7 +5,7 @@ fileMatchPattern: "apps/sonar-sight/**"
 
 # SonarSight rules
 
-MVP is building preview (Mode B), in three steps: Learn (browse places with `,` and `.`, face one with `F`), Walk (move, ping, sweep, beacons), and Test (the `P` pointing practice). See ADR-0006. Chart mode (Mode A) is a stretch goal and starts only after both P0 apps are deployed (ADR-0002). Key bindings and flows are in `docs/product-brief.md` section 5; the key table in `src/keymap.ts` is the single source for the key handler, the help, and the stage strip.
+MVP is building preview (Mode B), in three steps: Learn (browse places with `-` and `+`, face one with `F`), Walk (move, ping, sweep, beacons), and Test (the `P` pointing practice). See ADR-0006. Chart mode (Mode A) is a stretch goal and starts only after both P0 apps are deployed (ADR-0002). Key bindings and flows are in `docs/product-brief.md` section 5; the key table in `src/keymap.ts` is the single source for the key handler, the help, and the stage strip.
 
 ## Accessibility
 

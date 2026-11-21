@@ -42,7 +42,7 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 | Voice budget | The maximum number of beacon loops the app holds at once (6), inside the core's 16-voice pool |
 | Clockwise offset | A relative bearing mapped to `[0, 360)` degrees, increasing clockwise from the front |
 | Place | The word the interface uses for a landmark |
-| Cursor | The place the user last chose with the period or comma key, or none |
+| Cursor | The place the user last chose with the plus or minus key, or none |
 | Pin | A short highlight of a place on the scope (a ring, a name, and an edge cue) that shows where a place sound came from |
 | Practice | The pointing test: the app names a place, the user turns to face it from memory and answers with Enter |
 | Question | One round of a practice |
@@ -129,9 +129,9 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 3. OTHERWISE THE app SHALL call `slideMove(scene, position, target, 0.25)`, and WHEN the result is not exactly equal to the target in both coordinates, THE app SHALL cancel the step.
 4. WHEN a step is cancelled, THE listener position SHALL stay unchanged, and THE app SHALL play the bump sound from the step direction, flash a direction cue on that side of the canvas, and announce that the step was blocked by a wall or by the edge of the plan, ahead or behind.
 5. WHEN a step is not cancelled, THE listener SHALL move to the target exactly, and THE app SHALL play the step sound.
-6. WHEN Left or Right is pressed in the explorer, THE app SHALL turn the listener 15 degrees counterclockwise or clockwise, and 90 degrees with Shift held.
-7. THE app SHALL store the heading as an integer number of 15-degree steps (modulo 24) added to the building's start heading, so that every heading is normalized to `(-PI, PI]` and every sequence of turns that adds up to a multiple of 360 degrees restores the start heading exactly.
-8. WHILE an arrow key is held, THE app SHALL accept repeated steps at most once per 0.25 s and repeated turns at most once per 0.15 s.
+6. WHEN Left or Right is pressed in the explorer, THE app SHALL turn the listener 5 degrees counterclockwise or clockwise, and 90 degrees with Shift held.
+7. THE app SHALL store the heading as an integer number of 5-degree steps (modulo 72) added to the building's start heading, so that every heading is normalized to `(-PI, PI]` and every sequence of turns that adds up to a multiple of 360 degrees restores the start heading exactly.
+8. WHILE an arrow key is held, THE app SHALL accept repeated steps at most once per 0.25 s and repeated turns at most once per 0.05 s, so that holding Left or Right keeps turning at about 100 degrees per second once the system key repeat has started.
 9. WHEN the listener moves or turns, THE app SHALL pass the same listener to the audio engine (`setListener`) and the sonar renderer (`setView`) in the same frame, SHALL update the side panel, and SHALL announce the new facing direction after a turn.
 
 ### R7. Ping
@@ -194,13 +194,13 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 **User story:** As a keyboard user, I want every function on a key or a focusable control, with a help panel that lists them, so that I never need a mouse.
 
 1. THE app SHALL make every function operable from the keyboard alone, through the key bindings in the design or through focusable native controls.
-2. THE app SHALL handle movement and sonar keys (arrows, Space, Enter) only when focus is on the explorer or on the page body, and global keys (W, `,`, `.`, F, P, B, M, `?`, `-`, `=`, `+`, Esc) anywhere in the page except inside an open modal dialog.
+2. THE app SHALL handle movement and sonar keys (arrows, Space, Enter) only when focus is on the explorer or on the page body, and global keys (W, `-`, `=`, `+`, F, P, B, M, `?`, Page Up, Page Down, Esc) anywhere in the page except inside an open modal dialog.
 3. THE app SHALL NOT handle any key pressed with Ctrl, Alt, or Meta held, so that browser and screen reader shortcuts keep working.
 4. WHEN `?` is pressed or the Help button is activated, THE app SHALL open a modal help dialog that lists every key binding (generated from the same table the key handler uses) and the audio mapping, and WHEN Esc is pressed or Close is activated, THE app SHALL close it and return focus to the element that had it.
 5. WHEN Esc is pressed outside a dialog while the "Import problems" panel is open, THE app SHALL close that panel.
 6. THE app SHALL show a visible focus indicator with at least 3:1 contrast on every focusable element, SHALL follow the focus order in the design, and SHALL contain no keyboard trap.
 7. THE explorer SHALL be a focusable element with `role="application"` and an accessible name that states its keys, so that screen readers pass the keys through.
-8. THE app SHALL provide a labeled volume slider from 0 to 100 percent in steps of 5 that calls `setMasterGain`, and the `-` and `=` (or `+`) keys SHALL lower or raise the volume by 10 percent and announce the new value.
+8. THE app SHALL provide a labeled volume slider from 0 to 100 percent in steps of 5 that calls `setMasterGain`, and the Page Down and Page Up keys SHALL lower or raise the volume by 10 percent and announce the new value.
 
 ### R13. Blackout
 
@@ -255,13 +255,13 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 **User story:** As a user preparing for a visit, I want to hear each place of the building one by one from where I stand and turn to face it, so that I learn the layout without having to find every place by walking and pinging.
 
 1. THE app SHALL keep a cursor on one landmark or on none; the cursor SHALL start empty and SHALL be cleared when a building loads or a practice starts.
-2. WHEN `.` is pressed, THE app SHALL move the cursor to the next landmark clockwise around the listener, and WHEN `,` is pressed, to the previous one; the order SHALL be by compass bearing from north to the landmark, ties by distance and then file order, SHALL wrap around, and SHALL depend on the listener's position only, never on its heading.
-3. WHEN the cursor is empty, `.` SHALL choose the first landmark clockwise from the facing direction, and `,` the first landmark counterclockwise from it.
+2. WHEN `+` (or `=`) is pressed, THE app SHALL move the cursor to the next landmark clockwise around the listener, and WHEN `-` is pressed, to the previous one; the order SHALL be by compass bearing from north to the landmark, ties by distance and then file order, SHALL wrap around, and SHALL depend on the listener's position only, never on its heading.
+3. WHEN the cursor is empty, `+` SHALL choose the first landmark clockwise from the facing direction, and `-` the first landmark counterclockwise from it.
 4. WHEN the cursor moves, THE app SHALL play the landmark's sound from its true direction through the walls between (the kind's chime for an exit, escalator, or hazard, and a soft knock for a silent landmark), announce its name, distance, and direction in words (with "through a wall" where walls lie between), highlight it in the places list, and show a pin on the scope with an edge cue toward it for 2 s.
-5. WHEN F is pressed and the cursor is on a landmark, THE app SHALL turn the listener to the multiple of 15 degrees nearest to the landmark's direction, so that the remaining bearing is at most 7.5 degrees and the place reads "ahead" (R10.4), and SHALL announce `Facing <name>, <heading>`; the turn SHALL behave like any other turn (R6.9, R8.3).
+5. WHEN F is pressed and the cursor is on a landmark, THE app SHALL turn the listener to the multiple of 5 degrees nearest to the landmark's direction, so that the remaining bearing is at most 2.5 degrees and the place reads "ahead" (R10.4), and SHALL announce `Facing <name>, <heading>`; the turn SHALL run over time at the speed of a held turn key and keep the place pinned until it is ahead, any step, turn, ping, sweep, place key, or practice start SHALL cancel it, and each step SHALL behave like any other turn (R6.9, R8.3).
 6. WHEN F is pressed with an empty cursor, THE app SHALL announce how to choose a place and SHALL NOT turn; WHEN the listener stands on the chosen place (closer than 1 cm), THE app SHALL announce that the user is at it and SHALL NOT turn.
 7. THE app SHALL show a places list with one row per landmark in the same clockwise order, each with a kind badge whose text names the kind (EXIT, ESCALATOR, HAZARD, or PLACE), the name, and the distance and direction in words, SHALL mark the cursor's row, and SHALL rewrite the words after every accepted step or turn and every building load.
-8. IF the building has no landmarks, THEN `.` and `,` SHALL announce that there are no places and SHALL do nothing else.
+8. IF the building has no landmarks, THEN `+`, `=`, and `-` SHALL announce that there are no places and SHALL do nothing else.
 
 ### R18. Practice: the pointing test
 
@@ -269,7 +269,7 @@ Requirements use EARS wording. "THE app" means SonarSight (`apps/sonar-sight`). 
 
 1. WHEN P is pressed and no practice is running, THE app SHALL start a practice when at least 2 landmarks lie 1 m or more from the listener, with `min(5, n)` different questions in a random order, one per eligible landmark, where `n` is the number of eligible landmarks; otherwise THE app SHALL announce that a practice needs at least 2 places that are 1 meter or more away and SHALL NOT start one.
 2. WHEN a question opens, THE app SHALL announce `Question <k> of <n>: face the <name>` and SHALL play no sound for the place.
-3. WHILE a practice is running, THE app SHALL refuse steps, ping, where am I, the beacons toggle, `.`, `,`, and F with one polite announcement `Not available during practice. Press P to stop.`; turns, blackout, volume, help, and Esc SHALL keep working, and Enter SHALL answer instead of sweeping.
+3. WHILE a practice is running, THE app SHALL refuse steps, ping, where am I, the beacons toggle, the place keys (`+`, `=`, `-`), and F with one polite announcement `Not available during practice. Press P to stop.`; turns, blackout, volume, help, and Esc SHALL keep working, and Enter SHALL answer instead of sweeping.
 4. WHEN Enter is pressed during a practice, THE app SHALL take the direction the listener faces as the answer.
 5. THE app SHALL define the error of an answer as the angle between the facing direction and the direction to the place, in `[0, 180]` degrees, and SHALL count the answer as correct exactly when the error is at most 45 degrees.
 6. WHEN an answer is given, THE app SHALL announce the verdict, the error in whole degrees, and the place's name, distance, and direction in words as seen from the current facing, SHALL play the place's sound from its true direction, SHALL show a pin on the scope with an edge cue toward the place, and SHALL then open the next question.
