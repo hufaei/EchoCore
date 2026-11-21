@@ -22,6 +22,22 @@ export function nearestLandmarks(building: Building, listener: Listener, count =
   return nearest.sort(byDistance);
 }
 
+/**
+ * The words after a landmark's name: distance, bearing word, and the walls between, as "where am I" and the
+ * places list speak them (for example `7 meters, ahead left, through a wall`).
+ */
+export function landmarkWords(building: Building, listener: Listener, landmark: Landmark): string {
+  const walls = wallsBetween(building.scene, listener.position, landmark.position);
+  // The same bearing whose pan the audio plays, so the words and the sound agree (Property 1).
+  const cue = spatialize(listener, landmark.position, walls);
+  const occlusion = walls > 0 ? `, ${occlusionWords(walls)}` : '';
+  return `${formatDistance(cue.distance)}, ${describeBearing(cue.bearing)}${occlusion}`;
+}
+
+/** A landmark's name followed by its `landmarkWords`, without a final period. */
+export function landmarkPhrase(building: Building, listener: Listener, landmark: Landmark): string {
+  return `${landmark.name}, ${landmarkWords(building, listener, landmark)}`;
+}
 /** The spoken "where am I" summary: facing, the wall ahead, and up to 3 landmarks. */
 export function whereAmI(building: Building, listener: Listener): string {
   const { scene } = building;
@@ -38,12 +54,6 @@ export function whereAmI(building: Building, listener: Listener): string {
 
   const landmarks = nearestLandmarks(building, listener);
   if (landmarks.length === 0) parts.push('No landmarks in this building.');
-  for (const landmark of landmarks) {
-    const walls = wallsBetween(scene, listener.position, landmark.position);
-    // The same bearing whose pan the audio plays, so the words and the sound agree (Property 1).
-    const cue = spatialize(listener, landmark.position, walls);
-    const occlusion = walls > 0 ? `, ${occlusionWords(walls)}` : '';
-    parts.push(`${landmark.name}, ${formatDistance(cue.distance)}, ${describeBearing(cue.bearing)}${occlusion}.`);
-  }
+  for (const landmark of landmarks) parts.push(`${landmarkPhrase(building, listener, landmark)}.`);
   return parts.join(' ');
 }

@@ -1,19 +1,24 @@
+/* SonarSight signage board: tokens, layout, components. Values come from design.md "Visual design";
+   test/contrast.test.ts reads this :root block. No transitions, animations, or glow. */
 :root {
-  --bg: #0b0d10;
-  --surface: #14181d;
-  --text: #e6e8eb;
-  --muted: #a3acb6;
-  --accent: #00e5ff;
-  --border: #6b7580;
+  --paper: #f3efe6;
+  --card: #fffdf8;
+  --ink: #11213a;
+  --muted: #4a5568;
+  --line: #6b7280;
+  --rule: #d8d2c4;
+  --blue: #0b4fd6;
+  --hi: #ffd23f;
+  --green: #0a6b3d;
+  --scope: #0b1220;
+  --scope-ink: #f3efe6;
+  --scope-muted: #a9b4c6;
+  --pulse: #ffd23f;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --panel-width: 300px;
-  color-scheme: dark;
 }
 
-@media (max-width: 1099.98px) {
-  :root {
-    --panel-width: 260px;
-  }
+html {
+  color-scheme: light;
 }
 
 *,
@@ -22,70 +27,202 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, sans-serif;
-  font-size: 16px;
-  line-height: 1.4;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.4 system-ui, "Segoe UI", sans-serif;
 }
 
 :focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
 }
 
 button {
   font: inherit;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.35rem 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  padding: 5px 12px;
   cursor: pointer;
 }
 
+kbd {
+  font: 600 13px var(--mono);
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin-right: 3px;
+}
+
+/* Layout: header, stage strip, main, caption bar. */
 .shell {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   height: 100vh;
+  min-height: 600px;
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
-  padding: 0.5rem 1rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--rule);
 }
 
 .app-name {
   margin: 0;
-  font-size: 1.125rem;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 800;
 }
 
-.header-building {
-  color: var(--muted);
+.building-group {
+  display: flex;
+}
+
+.building-group button {
+  margin-left: -2px;
+  border-radius: 0;
+}
+
+.building-group button:first-child {
+  margin-left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.building-group button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+/* The state shows by lightness, not by hue alone. */
+.building-group button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
 }
 
 .help-button {
   margin-left: auto;
+  color: var(--blue);
+  background: none;
+  border-color: var(--blue);
 }
 
+/* Stage strip */
+.stage-strip {
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.stage-list {
+  display: grid;
+  grid-template-columns: 1fr 1.8fr 1fr;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+
+.stage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.stage-number {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+}
+
+.stage-purpose {
+  margin: 2px 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.stage-keys {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 2;
+}
+
+.stage-key {
+  display: inline-block;
+  margin-right: 12px;
+  white-space: nowrap;
+}
+
+.anytime {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Test card while a practice runs: heavier border; the other cards go muted. The border grows by 2 px
+   on each side, so the padding shrinks by the same amount and the layout does not move. */
+.stage[data-active="true"] {
+  padding: 6px 10px;
+  border: 3px solid var(--ink);
+}
+
+.stage-list:has(.stage[data-active="true"]) .stage:not([data-active="true"]),
+.stage-list:has(.stage[data-active="true"]) .stage:not([data-active="true"]) kbd {
+  color: var(--muted);
+}
+
+/* Main: the scope and the panel. */
 .main {
+  --panel-width: 340px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--panel-width);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
   min-height: 0;
+  padding: 16px;
+}
+
+@media (max-width: 1099.98px) {
+  .main {
+    --panel-width: 300px;
+  }
 }
 
 .explorer {
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
+  overflow: hidden;
+  background: var(--scope);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
 }
 
 .explorer-canvas {
@@ -96,128 +233,251 @@ button {
   display: block;
 }
 
+/* Scrolls inside itself. The padding leaves room for the focus rings, which would otherwise be clipped. */
 .panel {
-  overflow-y: auto;
-  padding: 1rem;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-}
-
-.status {
-  margin: 0;
-}
-
-.status dt {
-  color: var(--muted);
-}
-
-.status dd {
-  margin: 0 0 0.75rem 1rem;
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
-}
-
-.controls {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
+  gap: 12px;
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
 }
 
-.controls button {
-  text-align: left;
+.card {
+  flex: none;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
 }
 
-/* Width and weight mark the loaded sample without relying on color alone. */
-.controls button[aria-pressed="true"] {
-  border-color: var(--accent);
-  border-width: 2px;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.volume {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.volume input {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--accent);
-}
-
-.volume-value {
-  min-width: 3ch;
-  font-family: var(--mono);
-  text-align: right;
-}
-
-.import-problems {
-  margin-top: 1rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-
-.import-problems h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-}
-
-.import-problems p,
-.import-problems ul {
-  margin: 0 0 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.import-problems ul {
-  padding-left: 1.25rem;
-  font-family: var(--mono);
-  font-size: 14px;
-}
-
-.footer {
-  padding: 0.4rem 1rem;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+.card-title {
+  margin: 0 0 6px;
   color: var(--muted);
-  font-family: var(--mono);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.key-hints {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
+/* Places */
+.places-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.places-note {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.places {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.key-hints kbd {
-  color: var(--text);
-  font-family: inherit;
+.place {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 10px;
+  align-items: center;
+  padding: 6px 8px 6px 12px;
+  border-left: 0;
+  border-radius: 8px;
 }
 
+/* The 4 px bar replaces 4 px of padding, so text does not shift between rows. */
+.place[aria-current="true"] {
+  padding-left: 8px;
+  background: var(--hi);
+  border-left: 4px solid var(--ink);
+}
+
+.badge {
+  grid-row: span 2;
+  min-width: 90px;
+  padding: 4px 6px;
+  font: 700 11px/1 system-ui, "Segoe UI", sans-serif;
+  letter-spacing: 0.06em;
+  text-align: center;
+  white-space: nowrap;
+  border: 2px solid transparent;
+  border-radius: 4px;
+}
+
+.badge[data-kind="EXIT"] {
+  background: var(--green);
+  color: #fff;
+}
+
+.badge[data-kind="ESCALATOR"] {
+  background: var(--blue);
+  color: #fff;
+}
+
+.badge[data-kind="HAZARD"] {
+  background: var(--hi);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.badge[data-kind="PLACE"] {
+  padding: 4.5px 6.5px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1.5px solid var(--line);
+}
+
+.place-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.place-words {
+  color: var(--muted);
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.place[aria-current="true"] .place-words {
+  color: var(--ink);
+}
+
+/* Practice */
+.practice-progress,
+.practice-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.practice-question {
+  margin: 6px -12px;
+  padding: 8px 12px;
+  background: var(--hi);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.practice-lines {
+  margin: 8px 0 0;
+  padding-left: 1.5em;
+  font-size: 15px;
+}
+
+.practice-summary {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
+/* You are here */
+.here {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.here dt {
+  color: var(--muted);
+}
+
+.here dd {
+  margin: 0;
+  font: 15px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Sound */
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--blue);
+}
+
+.volume-value {
+  min-width: 3ch;
+  font: 15px var(--mono);
+  text-align: right;
+}
+
+/* Import problems */
+.import-problems {
+  border: 2px solid var(--ink);
+}
+
+.import-problems p,
+.import-problems ul {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.import-problems ul {
+  padding-left: 1.25rem;
+  font: 14px var(--mono);
+}
+
+/* Caption bar: not a live region; always at least two lines high so the layout does not move. */
+.caption {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 16px 16px;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 10px;
+}
+
+.caption-label {
+  flex: none;
+  color: #c9d3e6;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.caption-text {
+  margin: 0;
+  min-height: 2.8em;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+/* Dialogs */
 .dialog {
   max-width: 34rem;
   padding: 1.5rem;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 0.7);
+  background: rgba(17, 33, 58, 0.55);
 }
 
 .dialog h2 {
   margin-top: 0;
   font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.primary {
+  color: #fff;
+  background: var(--blue);
+  border-color: var(--blue);
 }
 
 .help-dialog {
@@ -239,18 +499,16 @@ button {
   padding: 0.25rem 0.5rem 0.25rem 0;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--rule);
 }
 
 .help-dialog thead th {
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .help-dialog tbody th {
-  font-family: var(--mono);
-  font-size: 14px;
-  font-weight: normal;
+  font: 14px var(--mono);
   white-space: nowrap;
 }
 
@@ -266,7 +524,8 @@ button {
   margin-top: 1rem;
 }
 
-/* Above the page; modal dialogs render in the top layer, above this (R13.6). */
+/* Above the page; modal dialogs render in the top layer, above this (R13.6). The label uses
+   --scope-muted because --muted is too dark on black. */
 .blackout {
   position: fixed;
   inset: 0;
@@ -279,9 +538,8 @@ button {
   position: absolute;
   left: 1rem;
   bottom: 0.75rem;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 14px;
+  color: var(--scope-muted);
+  font: 14px var(--mono);
 }
 
 .visually-hidden {
@@ -296,7 +554,10 @@ button {
   border: 0;
 }
 
-/* The marker glow; the core renderer draws its own glow on the canvas below. */
-#overlay-canvas {
-  filter: drop-shadow(0 0 4px rgb(0 229 255 / 0.6));
+/* Forced colors drop background fills, so the selected building button needs a system-color fill. */
+@media (forced-colors: active) {
+  .building-group button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
 }

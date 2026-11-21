@@ -8,7 +8,7 @@ export interface Explorer {
   readonly building: Building;
   /** Meters. */
   readonly position: Vec2;
-  /** Integer in `[0, 24)`: 15-degree steps clockwise from `building.start.heading`. */
+  /** Integer in `[0, 72)`: 5-degree steps clockwise from `building.start.heading`. */
   readonly headingSteps: number;
 }
 
@@ -56,10 +56,10 @@ export function step(
 }
 
 /**
- * Turns by whole 15-degree steps; negative is left (counterclockwise on screen).
+ * Turns by whole 5-degree steps; negative is left (counterclockwise on screen).
  *
  * @param steps - An integer, typically -6, -1, 1, or 6.
- * @returns A new explorer with `headingSteps` wrapped into `[0, 24)`.
+ * @returns A new explorer with `headingSteps` wrapped into `[0, 72)`.
  */
 export function turn(explorer: Explorer, steps: number): Explorer {
   const n = TURN_STEPS_PER_CIRCLE;

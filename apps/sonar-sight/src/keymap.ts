@@ -1,7 +1,7 @@
 /** An app action bound to a key. */
 export type Command =
   | { readonly type: 'step'; readonly direction: 1 | -1 }
-  | { readonly type: 'turn'; readonly steps: -6 | -1 | 1 | 6 }
+  | { readonly type: 'turn'; readonly steps: -18 | -1 | 1 | 18 }
   | { readonly type: 'ping' }
   | { readonly type: 'sweep' }
   | { readonly type: 'whereAmI' }
@@ -9,7 +9,10 @@ export type Command =
   | { readonly type: 'beacons' }
   | { readonly type: 'help' }
   | { readonly type: 'volume'; readonly delta: -0.1 | 0.1 }
-  | { readonly type: 'close' };
+  | { readonly type: 'close' }
+  | { readonly type: 'place'; readonly direction: 1 | -1 }
+  | { readonly type: 'face' }
+  | { readonly type: 'practice' };
 
 /** The fields of a `KeyboardEvent` that the key map reads. */
 export interface KeyInput {
@@ -32,38 +35,61 @@ export interface KeyBinding {
   readonly scope: 'explorer' | 'global';
   readonly command: Command;
   readonly help: string;
+  /** The step of the stage strip this key belongs to, or `null` for rows the strip leaves out. */
+  readonly stage: 'learn' | 'walk' | 'test' | 'anytime' | null;
+  /** Key cap shown in the stage strip, for example `Space`. Empty when `stage` is `null`. */
+  readonly cap: string;
+  /** Short label shown beside the cap in the stage strip. Empty when `stage` is `null`. */
+  readonly short: string;
 }
 
 /** Every key binding, in help order. */
 export const KEY_BINDINGS: readonly KeyBinding[] = [
-  { keys: 'Up arrow', scope: 'explorer', command: { type: 'step', direction: 1 }, help: 'Step forward 0.5 meters' },
-  { keys: 'Down arrow', scope: 'explorer', command: { type: 'step', direction: -1 }, help: 'Step back 0.5 meters' },
-  { keys: 'Left arrow', scope: 'explorer', command: { type: 'turn', steps: -1 }, help: 'Turn left 15 degrees' },
-  { keys: 'Right arrow', scope: 'explorer', command: { type: 'turn', steps: 1 }, help: 'Turn right 15 degrees' },
+  { keys: 'Up arrow', scope: 'explorer', command: { type: 'step', direction: 1 }, help: 'Step forward 0.5 meters', stage: 'walk', cap: '↑', short: 'step' },
+  { keys: 'Down arrow', scope: 'explorer', command: { type: 'step', direction: -1 }, help: 'Step back 0.5 meters', stage: 'walk', cap: '↓', short: 'step' },
+  { keys: 'Left arrow', scope: 'explorer', command: { type: 'turn', steps: -1 }, help: 'Turn left 5 degrees', stage: 'walk', cap: '←', short: 'turn' },
+  { keys: 'Right arrow', scope: 'explorer', command: { type: 'turn', steps: 1 }, help: 'Turn right 5 degrees', stage: 'walk', cap: '→', short: 'turn' },
   // The design's single "Shift + Left or Right arrow" row has two commands, so it is two rows here.
-  { keys: 'Shift + Left arrow', scope: 'explorer', command: { type: 'turn', steps: -6 }, help: 'Turn left 90 degrees' },
-  { keys: 'Shift + Right arrow', scope: 'explorer', command: { type: 'turn', steps: 6 }, help: 'Turn right 90 degrees' },
-  { keys: 'Space', scope: 'explorer', command: { type: 'ping' }, help: 'Ping the space ahead' },
-  { keys: 'Enter', scope: 'explorer', command: { type: 'sweep' }, help: 'Sweep all around, clockwise from the front' },
+  { keys: 'Shift + Left arrow', scope: 'explorer', command: { type: 'turn', steps: -18 }, help: 'Turn left 90 degrees', stage: null, cap: '', short: '' },
+  { keys: 'Shift + Right arrow', scope: 'explorer', command: { type: 'turn', steps: 18 }, help: 'Turn right 90 degrees', stage: null, cap: '', short: '' },
+  { keys: 'Space', scope: 'explorer', command: { type: 'ping' }, help: 'Ping the space ahead. Not available during practice', stage: 'walk', cap: 'Space', short: 'ping' },
+  {
+    keys: 'Enter',
+    scope: 'explorer',
+    command: { type: 'sweep' },
+    help: 'Sweep all around, clockwise from the front. During practice: submit your answer',
+    stage: 'walk',
+    cap: 'Enter',
+    short: 'sweep',
+  },
   {
     keys: 'W',
     scope: 'global',
     command: { type: 'whereAmI' },
     help: 'Where am I: facing, wall ahead, nearest landmarks',
+    stage: 'walk',
+    cap: 'W',
+    short: 'where am I',
   },
-  { keys: 'B', scope: 'global', command: { type: 'blackout' }, help: 'Blackout on or off' },
-  { keys: 'M', scope: 'global', command: { type: 'beacons' }, help: 'Beacons on or off' },
-  { keys: '?', scope: 'global', command: { type: 'help' }, help: 'Open this help' },
-  { keys: 'Minus', scope: 'global', command: { type: 'volume', delta: -0.1 }, help: 'Volume down' },
-  { keys: 'Equals or Plus', scope: 'global', command: { type: 'volume', delta: 0.1 }, help: 'Volume up' },
+  { keys: 'Minus', scope: 'global', command: { type: 'place', direction: -1 }, help: 'Hear the previous place, counterclockwise', stage: 'learn', cap: '-', short: 'previous place' },
+  { keys: 'Equals or Plus', scope: 'global', command: { type: 'place', direction: 1 }, help: 'Hear the next place, clockwise', stage: 'learn', cap: '+', short: 'next place' },
+  { keys: 'F', scope: 'global', command: { type: 'face' }, help: 'Turn to face the chosen place', stage: 'learn', cap: 'F', short: 'face it' },
+  { keys: 'P', scope: 'global', command: { type: 'practice' }, help: 'Start or stop the pointing practice', stage: 'test', cap: 'P', short: 'practice' },
+  { keys: 'B', scope: 'global', command: { type: 'blackout' }, help: 'Blackout on or off', stage: 'anytime', cap: 'B', short: 'blackout' },
+  { keys: 'M', scope: 'global', command: { type: 'beacons' }, help: 'Beacons on or off', stage: 'anytime', cap: 'M', short: 'beacons' },
+  { keys: '?', scope: 'global', command: { type: 'help' }, help: 'Open this help', stage: 'anytime', cap: '?', short: 'help' },
+  { keys: 'Page Down', scope: 'global', command: { type: 'volume', delta: -0.1 }, help: 'Volume down', stage: null, cap: '', short: '' },
+  { keys: 'Page Up', scope: 'global', command: { type: 'volume', delta: 0.1 }, help: 'Volume up', stage: null, cap: '', short: '' },
   {
     keys: 'Escape',
     scope: 'global',
     command: { type: 'close' },
     help: 'Close the help or the import problems panel',
+    stage: null,
+    cap: '',
+    short: '',
   },
 ];
-
 /**
  * Maps a key press to a command.
  *
@@ -108,9 +134,13 @@ function bindingKeys(input: KeyInput): string | null {
       return 'Equals or Plus';
     case 'Escape':
       return 'Escape';
+    case 'PageUp':
+      return 'Page Up';
+    case 'PageDown':
+      return 'Page Down';
   }
   const letter = input.key.toUpperCase();
-  return letter === 'W' || letter === 'B' || letter === 'M' ? letter : null;
+  return letter === 'W' || letter === 'B' || letter === 'M' || letter === 'F' || letter === 'P' ? letter : null;
 }
 
 /**

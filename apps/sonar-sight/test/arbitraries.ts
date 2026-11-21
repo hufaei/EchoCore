@@ -122,8 +122,8 @@ export const buildingArb: fc.Arbitrary<Building> = fc
 
 // Group 3: explorers and picker seeds.
 
-/** Integer `headingSteps` in `[0, 23]`. */
-export const headingStepsArb: fc.Arbitrary<number> = fc.integer({ min: 0, max: 23 });
+/** Integer `headingSteps` in `[0, 71]`. */
+export const headingStepsArb: fc.Arbitrary<number> = fc.integer({ min: 0, max: 71 });
 
 /** Explorer anywhere inside the bounds of `building`, with any heading step. */
 export const explorerIn = (building: Building): fc.Arbitrary<Explorer> =>
@@ -316,3 +316,110 @@ export const throttleScriptArb: fc.Arbitrary<{ startSeconds: number; ops: Thrott
   startSeconds: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 1e4 * 1024 }).map(onGrid)),
   ops: fc.oneof(fc.array(throttleOpArb, { maxLength: 200 }), fc.array(throttleOpArb, { maxLength: 200, size: 'max' })),
 });
+
+// Group 8: study (browsing and facing places).
+/** Building from `createBuilding` with at least one landmark. */
+export const buildingWithPlacesArb: fc.Arbitrary<Building> = buildingArb.filter((b) => b.landmarks.length >= 1);
+const insideBounds = (bounds: Bounds, p: Vec2): Vec2 => ({ x: clampTo(p.x, bounds.width), y: clampTo(p.y, bounds.height) });
+/**
+ * Explorer for facing a place: half anywhere in the bounds, half exactly on a landmark or 0.005 m,
+ * 0.02 m, or 0.5 m from one (clamped to the bounds), so both sides of the 0.01 m "at the place" limit occur.
+ */
+export const explorerNearPlacesIn = (building: Building): fc.Arbitrary<Explorer> =>
+  fc.oneof(
+    explorerIn(building),
+    fc
+      .record({
+        pick: fc.nat(),
+        offset: fc.constantFrom(0, 0.005, 0.02, 0.5),
+        angle: numberIn(-Math.PI, Math.PI),
+        headingSteps: headingStepsArb,
+      })
+      .map(({ pick, offset, angle, headingSteps }) => {
+        const base = building.landmarks[pick % building.landmarks.length]!.position;
+        const position = insideBounds(building.scene.bounds, {
+          x: base.x + offset * Math.cos(angle),
+          y: base.y + offset * Math.sin(angle),
+        });
+        return { building, position, headingSteps };
+      }),
+  );
+/** A building with places, one position, and 2 to 4 headings at that position; the position is sometimes a landmark. */
+export interface PlacesAndHeadings {
+  readonly building: Building;
+  readonly position: Vec2;
+  readonly headings: readonly number[];
+  /** Any natural number; reduce it modulo the landmark count to pick a landmark. */
+  readonly cursorPick: number;
+}
+export const placesAndHeadingsArb: fc.Arbitrary<PlacesAndHeadings> = buildingWithPlacesArb.chain((building) =>
+  fc.record({
+    building: fc.constant(building),
+    position: fc.oneof(
+      pointIn(building.scene.bounds),
+      fc.nat().map((i) => building.landmarks[i % building.landmarks.length]!.position),
+    ),
+    headings: fc.array(headingArb, { minLength: 2, maxLength: 4 }),
+    cursorPick: fc.nat(),
+  }),
+);
+
+// Group 8: practice (the pointing test).
+/** Practice seed: any unsigned 32-bit integer. */
+export const practiceSeedArb: fc.Arbitrary<number> = fc.integer({ min: 0, max: 0xffff_ffff });
+/** Practice rule R18.1: a landmark is a question only when it is at least this far from the listener. */
+const PRACTICE_MIN_METERS = 1;
+/** Indexes of the landmarks at least 1 m from `position`, restated from R18.1 for use as an oracle. */
+export function eligibleLandmarkIndexes(building: Building, position: Vec2): number[] {
+  return building.landmarks
+    .filter((l) => Math.hypot(l.position.x - position.x, l.position.y - position.y) >= PRACTICE_MIN_METERS)
+    .map((l) => l.index);
+}
+const AXIS_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/**
+ * Listener inside the bounds: half anywhere, half placed 0 m, 0.999 m, or 1.001 m from a landmark along an
+ * axis (the first axis that stays inside the bounds, else on the landmark), so both sides of the 1 m rule occur.
+ * Exactly 1 m is left to example tests because a sum like `0.1 + 1` is not exactly 1 m from `0.1`.
+ */
+export const practiceListenerIn = (building: Building): fc.Arbitrary<Listener> => {
+  const { width, height } = building.scene.bounds;
+  const anywhere = listenerIn(building.scene.bounds);
+  const { landmarks } = building;
+  if (landmarks.length === 0) return anywhere;
+  const nearLandmark = fc
+    .record({ pick: fc.nat(), offset: fc.constantFrom(0, 0.999, 1.001), axis: fc.integer({ min: 0, max: 3 }), heading: headingArb })
+    .map(({ pick, offset, axis, heading }): Listener => {
+      const base = landmarks[pick % landmarks.length]!.position;
+      for (let i = 0; i < AXIS_DIRECTIONS.length; i++) {
+        const [ux, uy] = AXIS_DIRECTIONS[(axis + i) % AXIS_DIRECTIONS.length]!;
+        const position = { x: withoutNegativeZero(base.x + offset * ux), y: withoutNegativeZero(base.y + offset * uy) };
+        if (position.x >= 0 && position.x <= width && position.y >= 0 && position.y <= height) return { position, heading };
+      }
+      return { position: base, heading };
+    });
+  return fc.oneof(anywhere, nearLandmark);
+};
+/** A building, a listener position, and a seed for `startPractice`; the result may be `null`. */
+export interface PracticeCase {
+  readonly building: Building;
+  readonly listener: Listener;
+  readonly seed: number;
+}
+export const practiceCaseArb: fc.Arbitrary<PracticeCase> = buildingArb.chain((building) =>
+  fc.record({ building: fc.constant(building), listener: practiceListenerIn(building), seed: practiceSeedArb }),
+);
+/** A practice case with at least 2 eligible landmarks, and 5 bearings at which to answer the questions. */
+export interface PracticeAnswerCase extends PracticeCase {
+  readonly bearings: readonly number[];
+}
+/**
+ * Relative bearing of a target from the answering listener: uniform on `(-PI, PI]`, or one of
+ * `0`, `PI`, `PI / 4`, `-PI / 4` exactly or plus or minus `1e-12`.
+ */
+export const practiceBearingArb: fc.Arbitrary<number> = fc.oneof(
+  fc.integer({ min: 1, max: 2 ** 30 }).map((n) => -Math.PI + n * ((2 * Math.PI) / 2 ** 30)),
+  fc.tuple(fc.constantFrom(0, Math.PI, Math.PI / 4, -Math.PI / 4), fc.constantFrom(-1e-12, 0, 1e-12)).map(([edge, offset]) => edge + offset),
+);
+export const practiceAnswerCaseArb: fc.Arbitrary<PracticeAnswerCase> = practiceCaseArb
+  .filter(({ building, listener }) => eligibleLandmarkIndexes(building, listener.position).length >= 2)
+  .chain((c) => fc.array(practiceBearingArb, { minLength: 5, maxLength: 5 }).map((bearings) => ({ ...c, bearings })));

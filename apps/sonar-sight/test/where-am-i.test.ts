@@ -5,7 +5,7 @@ import subwayText from '../src/buildings/subway-concourse.echocore.json?raw';
 import { createBuilding } from '../src/building.js';
 import type { Building } from '../src/building.js';
 import { parseBuildingText } from '../src/import.js';
-import { nearestLandmarks, whereAmI } from '../src/where-am-i.js';
+import { landmarkPhrase, landmarkWords, nearestLandmarks, whereAmI } from '../src/where-am-i.js';
 
 const NORTH = -Math.PI / 2;
 
@@ -25,21 +25,21 @@ function building(emitters: readonly Emitter[], walls: readonly Wall[] = []): Bu
 const center: Listener = { position: { x: 10, y: 10 }, heading: NORTH };
 const ids = (b: Building, listener: Listener): string[] => nearestLandmarks(b, listener).map((l) => l.emitterId);
 
+const CLINIC_TEXT =
+  'Facing North, 0 degrees. Wall ahead, 4 meters. Waiting area, 4 meters, behind left. Restrooms, 7 meters, ahead left, through a wall. Main entrance, 11 meters, behind right.';
+const SUBWAY_TEXT =
+  'Facing East, 90 degrees. Wall ahead, 19 meters. Ticket machines, 9 meters, left. Help point, 9 meters, right. Exit A, 11 meters, behind left.';
 describe('whereAmI at the sample starts', () => {
   // Expected texts from the design, checked against the geometry: distances, core bearings, and wall counts.
   // If one fails, raise it with the owner; never edit the expectation to match the code.
   test('Clinic lobby', () => {
     const b = sample(clinicText, 'Clinic lobby');
-    expect(whereAmI(b, b.start)).toBe(
-      'Facing North, 0 degrees. Wall ahead, 4 meters. Waiting area, 4 meters, behind left. Restrooms, 7 meters, ahead left, through a wall. Main entrance, 11 meters, behind right.',
-    );
+    expect(whereAmI(b, b.start)).toBe(CLINIC_TEXT);
   });
 
   test('Subway concourse', () => {
     const b = sample(subwayText, 'Subway concourse');
-    expect(whereAmI(b, b.start)).toBe(
-      'Facing East, 90 degrees. Wall ahead, 19 meters. Ticket machines, 9 meters, left. Help point, 9 meters, right. Exit A, 11 meters, behind left.',
-    );
+    expect(whereAmI(b, b.start)).toBe(SUBWAY_TEXT);
   });
 });
 
@@ -94,5 +94,34 @@ describe('whereAmI phrases', () => {
     expect(whereAmI(building([]), center)).toBe(
       'Facing North, 0 degrees. No wall ahead within 20 meters. No landmarks in this building.',
     );
+  });
+});
+describe('landmarkWords and landmarkPhrase', () => {
+  const vault = building(
+    [at('vault', 10, 2, ['label:Vault'])],
+    [
+      { id: 'w1', a: { x: 8, y: 6 }, b: { x: 12, y: 6 } },
+      { id: 'w2', a: { x: 8, y: 4 }, b: { x: 12, y: 4 } },
+    ],
+  );
+  test('words are the distance, the direction, and the walls between; the phrase puts the name first', () => {
+    const landmark = vault.landmarks[0]!;
+    expect(landmarkWords(vault, center, landmark)).toBe('8 meters, ahead, through 2 walls');
+    expect(landmarkPhrase(vault, center, landmark)).toBe('Vault, 8 meters, ahead, through 2 walls');
+  });
+  test('words have no wall part when the line is clear', () => {
+    const b = building([at('shelf', 14, 10, ['label:Shelf'])]);
+    expect(landmarkWords(b, center, b.landmarks[0]!)).toBe('4 meters, right');
+    expect(landmarkPhrase(b, center, b.landmarks[0]!)).toBe('Shelf, 4 meters, right');
+  });
+  // R17.7 and the design: whereAmI is built from the phrases, and its output does not change.
+  test.each([
+    ['Clinic lobby', clinicText, CLINIC_TEXT],
+    ['Subway concourse', subwayText, SUBWAY_TEXT],
+  ])('at the %s start, each landmark phrase of the spoken text is landmarkPhrase followed by a period', (name, text, spoken) => {
+    const b = sample(text, name);
+    const phrases = nearestLandmarks(b, b.start).map((l) => `${landmarkPhrase(b, b.start, l)}.`).join(' ');
+    expect(phrases.length).toBeGreaterThan(0);
+    expect(spoken.slice(spoken.length - phrases.length)).toBe(phrases);
   });
 });

@@ -169,14 +169,14 @@ describe.each([CLINIC, SUBWAY])('$name sample', (sample) => {
   // change the sample layout in the design first, then the JSON; never loosen the test.
   test('every landmark has a point within 1.5 m reachable from the start by axis-aligned steps', () => {
     const building = load(sample);
-    // Both starts face an axis, so turns of 0, 6, 12, and 18 steps cover the four axis headings
+    // Both starts face an axis, so turns of 0, 18, 36, and 54 steps cover the four axis headings
     // and every reached position lies on the 0.5 m lattice through the start.
     const latticeKey = (e: Explorer): string => `${Math.round(e.position.x * 2)},${Math.round(e.position.y * 2)}`;
     const start = createExplorer(building);
     const seen = new Set([latticeKey(start)]);
     const reached: Explorer[] = [start];
     for (let i = 0; i < reached.length; i++) {
-      for (const turnSteps of [0, 6, 12, 18]) {
+      for (const turnSteps of [0, 18, 36, 54]) {
         const result = step(turn(reached[i]!, turnSteps), 1);
         if (result.outcome !== 'moved') continue;
         const key = latticeKey(result.explorer);

@@ -1,0 +1,327 @@
+{
+  "format": "echocore-scene",
+  "version": 1,
+  "bounds": {
+    "width": 30,
+    "height": 20
+  },
+  "walls": [
+    {
+      "id": "w-north",
+      "a": {
+        "x": 0,
+        "y": 0
+      },
+      "b": {
+        "x": 30,
+        "y": 0
+      }
+    },
+    {
+      "id": "w-east",
+      "a": {
+        "x": 30,
+        "y": 0
+      },
+      "b": {
+        "x": 30,
+        "y": 20
+      }
+    },
+    {
+      "id": "w-south",
+      "a": {
+        "x": 30,
+        "y": 20
+      },
+      "b": {
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "id": "w-west",
+      "a": {
+        "x": 0,
+        "y": 20
+      },
+      "b": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "shop-a-east-1",
+      "a": {
+        "x": 8,
+        "y": 0
+      },
+      "b": {
+        "x": 8,
+        "y": 3
+      }
+    },
+    {
+      "id": "shop-a-east-2",
+      "a": {
+        "x": 8,
+        "y": 5
+      },
+      "b": {
+        "x": 8,
+        "y": 7
+      }
+    },
+    {
+      "id": "shop-a-south",
+      "a": {
+        "x": 8,
+        "y": 7
+      },
+      "b": {
+        "x": 0,
+        "y": 7
+      }
+    },
+    {
+      "id": "shop-b-west-1",
+      "a": {
+        "x": 22,
+        "y": 0
+      },
+      "b": {
+        "x": 22,
+        "y": 3
+      }
+    },
+    {
+      "id": "shop-b-west-2",
+      "a": {
+        "x": 22,
+        "y": 5
+      },
+      "b": {
+        "x": 22,
+        "y": 7
+      }
+    },
+    {
+      "id": "shop-b-south",
+      "a": {
+        "x": 22,
+        "y": 7
+      },
+      "b": {
+        "x": 30,
+        "y": 7
+      }
+    },
+    {
+      "id": "well-north",
+      "a": {
+        "x": 12,
+        "y": 2
+      },
+      "b": {
+        "x": 18,
+        "y": 2
+      }
+    },
+    {
+      "id": "well-west",
+      "a": {
+        "x": 12,
+        "y": 2
+      },
+      "b": {
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "id": "well-east",
+      "a": {
+        "x": 18,
+        "y": 2
+      },
+      "b": {
+        "x": 18,
+        "y": 6
+      }
+    },
+    {
+      "id": "counter-north",
+      "a": {
+        "x": 3,
+        "y": 13
+      },
+      "b": {
+        "x": 9,
+        "y": 13
+      }
+    },
+    {
+      "id": "counter-east",
+      "a": {
+        "x": 9,
+        "y": 13
+      },
+      "b": {
+        "x": 9,
+        "y": 16
+      }
+    },
+    {
+      "id": "counter-south",
+      "a": {
+        "x": 9,
+        "y": 16
+      },
+      "b": {
+        "x": 3,
+        "y": 16
+      }
+    },
+    {
+      "id": "counter-west",
+      "a": {
+        "x": 3,
+        "y": 16
+      },
+      "b": {
+        "x": 3,
+        "y": 13
+      }
+    },
+    {
+      "id": "stairs-north",
+      "a": {
+        "x": 24,
+        "y": 14
+      },
+      "b": {
+        "x": 28,
+        "y": 14
+      }
+    },
+    {
+      "id": "stairs-east",
+      "a": {
+        "x": 28,
+        "y": 14
+      },
+      "b": {
+        "x": 28,
+        "y": 18
+      }
+    },
+    {
+      "id": "stairs-south",
+      "a": {
+        "x": 28,
+        "y": 18
+      },
+      "b": {
+        "x": 24,
+        "y": 18
+      }
+    }
+  ],
+  "emitters": [
+    {
+      "id": "exit-main",
+      "position": {
+        "x": 15,
+        "y": 19.5
+      },
+      "tags": [
+        "exit",
+        "label:Main exit"
+      ]
+    },
+    {
+      "id": "exit-side",
+      "position": {
+        "x": 0.5,
+        "y": 11
+      },
+      "tags": [
+        "exit",
+        "label:Side exit"
+      ]
+    },
+    {
+      "id": "escalator-up",
+      "position": {
+        "x": 15,
+        "y": 4
+      },
+      "tags": [
+        "escalator",
+        "label:Escalator up"
+      ]
+    },
+    {
+      "id": "stairs-down",
+      "position": {
+        "x": 26,
+        "y": 16
+      },
+      "tags": [
+        "hazard",
+        "label:Stairs down"
+      ]
+    },
+    {
+      "id": "info-desk",
+      "position": {
+        "x": 15,
+        "y": 10
+      },
+      "tags": [
+        "label:Information desk"
+      ]
+    },
+    {
+      "id": "restrooms",
+      "position": {
+        "x": 4,
+        "y": 3
+      },
+      "tags": [
+        "label:Restrooms"
+      ]
+    },
+    {
+      "id": "shoe-shop",
+      "position": {
+        "x": 26,
+        "y": 3.5
+      },
+      "tags": [
+        "label:Shoe shop"
+      ]
+    },
+    {
+      "id": "food-counter",
+      "position": {
+        "x": 6,
+        "y": 11.5
+      },
+      "tags": [
+        "label:Food counter"
+      ]
+    }
+  ],
+  "start": {
+    "position": {
+      "x": 15,
+      "y": 16
+    },
+    "heading": -1.5707963267948966
+  },
+  "meta": {
+    "name": "Mall atrium",
+    "source": "Fictional floor plan drawn for SonarSight (example scene file)"
+  }
+}
