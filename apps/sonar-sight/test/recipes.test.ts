@@ -14,6 +14,7 @@ const SOUND_TABLE: Readonly<Record<SoundId, SoundInfo>> = {
   toggleOn: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
   toggleOff: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
   whereAmI: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
+  landmark: { variants: 3, pitchOffset: 0.01, bus: 'beacon', level: 0.45 },
   start: { variants: 1, pitchOffset: 0, bus: 'ui', level: 0.25 },
   error: { variants: 1, pitchOffset: 0, bus: 'ui', level: 0.3 },
   beaconEnter: { variants: 3, pitchOffset: 0.01, bus: 'beacon', level: 0.4 },

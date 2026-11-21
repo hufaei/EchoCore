@@ -60,8 +60,8 @@ function buildingFacing(scene: Scene, heading: number): Building {
 
 // sonar-sight Property 4: turns stay normalized and compose exactly
 describe('sonar-sight Property 4: turns stay normalized and compose exactly', () => {
-  test('headings stay in (-PI, PI], depend only on the turn sum modulo 24, and full circles return exactly', () => {
-    const turnsArb = fc.array(fc.constantFrom(-6, -1, 1, 6), { maxLength: 60 });
+  test('headings stay in (-PI, PI], depend only on the turn sum modulo 72, and full circles return exactly', () => {
+    const turnsArb = fc.array(fc.constantFrom(-18, -1, 1, 18), { maxLength: 60 });
     fc.assert(
       fc.property(sceneArb, headingArb, turnsArb, (scene, heading, turns) => {
         const building = buildingFacing(scene, heading);
@@ -73,20 +73,20 @@ describe('sonar-sight Property 4: turns stay normalized and compose exactly', ()
           expect(h > -Math.PI && h <= Math.PI, `heading ${h}`).toBe(true);
           expect(Number.isInteger(explorer.headingSteps)).toBe(true);
           expect(explorer.headingSteps).toBeGreaterThanOrEqual(0);
-          expect(explorer.headingSteps).toBeLessThan(24);
+          expect(explorer.headingSteps).toBeLessThan(72);
           expect(h).toBe(normalizeAngle(start + k * TURN_STEP_RADIANS));
 
           let circle = explorer;
-          for (let j = 0; j < 24; j++) circle = turn(circle, 1);
+          for (let j = 0; j < 72; j++) circle = turn(circle, 1);
           expect(headingOf(circle)).toBe(h);
           let quarters = explorer;
-          for (let j = 0; j < 4; j++) quarters = turn(quarters, 6);
+          for (let j = 0; j < 4; j++) quarters = turn(quarters, 18);
           expect(headingOf(quarters)).toBe(h);
 
           const next = turns[i];
           if (next === undefined) break;
           explorer = turn(explorer, next);
-          k = (((k + next) % 24) + 24) % 24;
+          k = (((k + next) % 72) + 72) % 72;
         }
       }),
     );

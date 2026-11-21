@@ -105,15 +105,22 @@ A tool to get familiar with a building's layout before a visit, by ear. It is no
 
 ### 5.2 MVP: building preview (Mode B)
 
-**Flow:** open the app, read the headphones notice, pick a sample building or import a `.echocore.json` file, then explore.
+**Flow:** open the app, read the headphones notice, pick a sample building or import a `.echocore.json` file, then work through three steps (ADR-0006):
+
+1. **Learn.** From where you stand, `+` plays the next place clockwise and `-` the previous one, each from its true direction through walls (exit chime, escalator hum, hazard pulse, a soft knock for a place without a kind). The place is announced, highlighted in the places list, and pinned on the sonar scope. `F` turns you to face the chosen place.
+2. **Walk.** Move, ping, sweep, and listen to the beacons, as in the table below.
+3. **Test.** `P` starts a pointing practice. The app names a place (five questions, random order, no sound for the question). You turn to face it from memory, using the turn keys only, and press Enter. The app says how far off you were (correct within 45 degrees) and plays the place from where it really is. No timer, no hint, nothing stored.
 
 | Key | Action |
 | --- | --- |
 | Up / Down | Step forward / back (0.5 m) |
-| Left / Right | Turn 15 degrees; with Shift, 90 degrees |
-| Space | Ping: a fan of rays ahead returns one echo per hit, panned by bearing, with delay and pitch mapped to distance |
-| Enter | Sweep: a full-circle ping, played clockwise from the front |
+| Left / Right | Turn 5 degrees (hold to keep turning); with Shift, 90 degrees |
+| Space | Ping: a fan of rays ahead returns one echo per hit, panned by bearing, with delay and pitch mapped to distance. Not available during practice |
+| Enter | Sweep: a full-circle ping, played clockwise from the front. During a practice: submit your answer |
 | W | "Where am I": announces the nearest landmarks, for example "Exit, 6 meters, ahead left" |
+| `-` / `+` | Hear the previous / next place, counterclockwise / clockwise from where you stand |
+| F | Turn to face the chosen place |
+| P | Start or stop the pointing practice |
 | B | Toggle blackout |
 | M | Toggle the beacons (exits, escalators, hazards) |
 | ? | Help panel with all keys and the audio mapping |
@@ -127,9 +134,9 @@ A tool to get familiar with a building's layout before a visit, by ear. It is no
 
 **Screen:**
 
-- A dark canvas with the listener at the center, facing up. The view rotates with the listener.
-- Pings draw sonar pulses that briefly outline the walls they hit. Beacons show a faint marker only after a ping reveals them.
-- A side panel shows the building name, position, heading as a compass direction, and the last announcement. It is hidden in blackout.
+- A light signage board with one dark sonar scope and amber pulses (EchoCrypt stays near-black with cyan). The scope shows the listener at the center, facing up. The view rotates with the listener.
+- Pings draw sonar pulses that briefly outline the walls they hit. Beacons show a faint marker only after a ping reveals them. A place played in Learn or as practice feedback is pinned on the scope.
+- A stage strip lists Learn, Walk, and Test with their keys. A side panel shows the building name, the places list with kind badges, position, heading as a compass direction, and the volume. A caption bar shows the latest announcement. Blackout covers all of it.
 
 **Sample content:** two fictional buildings, a clinic lobby and a two-exit subway concourse.
 
@@ -140,23 +147,29 @@ Load a CSV or a bundled synthetic series (a stock-like random walk, an ECG-like 
 ### 5.4 Wireframe
 
 ```text
-+--------------------------------------------------------------+
-| SonarSight        Clinic lobby                [?] Help        |
-+------------------------------------------+-------------------+
-|                                          | Position 12.0, 8.5 |
-|            .  :  .                       | Facing   North     |
-|         .         .     (pulse ring)     | Beacons  On        |
-|        :     ^     :                     |                   |
-|         .  listener .                    | Last              |
-|            .  :  .                       | "Exit, 6 m,       |
-|   ----- wall outline fading -----        |  ahead left"      |
-|                                          |                   |
-+------------------------------------------+-------------------+
-| Space ping  Enter sweep  W where am I  B blackout  ? help    |
-+--------------------------------------------------------------+
++------------------------------------------------------------------------------+
+| SonarSight  [Clinic lobby][Subway concourse][Import scene file]      [? Help] |  header
++------------------------------------------------------------------------------+
+| 1 Learn               | 2 Walk                                | 3 Test        |  stage strip
+| , . browse  F face    | arrows step/turn  Space  Enter  W     | P practice    |
+| Anytime: B blackout, M beacons, ? help                                       |
++---------------------------------------------+--------------------------------+
+|                                             | [Import problems]  (when shown)|
+|        scope: sonar canvas + overlay        | Clinic lobby                   |
+|                                             | Places, clockwise from north   |
+|                     ^  listener            |  [EXIT]  Main entrance         |
+|        N                                    |          11 meters, behind right|
+|                                             |  [PLACE] Reception desk ...    |
+|                                             |--------------------------------|
+|                                             | You are here                   |
+|                                             |  Position, Facing, Beacons     |
+|                                             | Sound: Volume [=====--] 80     |
++---------------------------------------------+--------------------------------+
+| LAST SAID  Main entrance, 11 meters, behind right.                            |  caption bar
++------------------------------------------------------------------------------+
 ```
 
-In blackout the whole window is black except a small "Blackout on (B)" label for sighted helpers. A live region announces the change.
+While a practice runs, a Practice card replaces the places list. In blackout the whole window is black except a small "Blackout on (B)" label for sighted helpers. A live region announces the change.
 
 ## 6. EchoCrypt
 
@@ -250,7 +263,7 @@ Title screen: name, "Headphones strongly recommended", level select (locked unti
 | --- | --- |
 | 0:00 to 0:15 | Black screen, caption "Put on headphones." A clap, a cyan pulse reveals a crypt. |
 | 0:15 to 1:15 | EchoCrypt: sneak, hear a wraith through a wall (caption shows its direction), throw a stone, escape. |
-| 1:15 to 2:05 | SonarSight: blackout on, explore the clinic lobby by pings and beacons, "Where am I" announcement. |
+| 1:15 to 2:05 | SonarSight: load the clinic lobby, blackout on, `+` twice to hear two places, `F` to face the main entrance, a few steps and a wall bump, `P` and two practice answers (the app says how far off each was), then "Where am I". |
 | 2:05 to 2:30 | The same core: split screen of both apps, then the core concepts (walls, emitters, listener) and "the wraith is a listener too". |
 | 2:30 to 2:50 | Kiro: specs, property tests catching a real bug, agents, hooks. Then the Crew App converting an SVG. |
 | 2:50 to 3:00 | Links. |
@@ -266,7 +279,7 @@ Title screen: name, "Headphones strongly recommended", level select (locked unti
 ## 10. Success criteria
 
 - A first-time player clears EchoCrypt level 1 within three tries.
-- With the screen in blackout, a tester can point to the exit's direction in the clinic lobby after one minute of exploring.
+- With the screen in blackout, a tester can point to the exit's direction in the clinic lobby after one minute of exploring. SonarSight's in-app practice runs the same 45 degree check, but its scores are not the recorded blind-test result.
 - Every core correctness property has a passing property test.
 - Both apps load as static sites in the latest Chrome, Edge, and Firefox with no console errors.
 - The demo video makes sense with the sound off.

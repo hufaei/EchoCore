@@ -56,9 +56,9 @@ describe('step', () => {
   });
 
   test('a diagonal step that slideMove would slide along a wall is cancelled', () => {
-    // Facing south-east (3 turn steps from east) with a horizontal wall 0.4 m to the south.
+    // Facing south-east (9 turn steps from east) with a horizontal wall 0.4 m to the south.
     const b = building([[3, 5.4, 8, 5.4]]);
-    const explorer = at(b, { x: 5, y: 5 }, 3);
+    const explorer = at(b, { x: 5, y: 5 }, 9);
     const result = step(explorer, 1);
     // Guards the scenario: the core really slides here instead of stopping or passing.
     const slid = slideMove(b.scene, explorer.position, result.target, 0.25);
@@ -87,21 +87,21 @@ describe('step', () => {
 });
 
 describe('turn', () => {
-  test('a Shift turn is 6 steps, 90 degrees either way', () => {
+  test('a Shift turn is 18 steps, 90 degrees either way', () => {
     const explorer = createExplorer(building());
-    const right = turn(explorer, 6);
-    expect(right.headingSteps).toBe(6);
+    const right = turn(explorer, 18);
+    expect(right.headingSteps).toBe(18);
     expect(headingOf(right)).toBeCloseTo(Math.PI / 2, 12);
-    const left = turn(explorer, -6);
-    expect(left.headingSteps).toBe(18);
+    const left = turn(explorer, -18);
+    expect(left.headingSteps).toBe(54);
     expect(headingOf(left)).toBeCloseTo(-Math.PI / 2, 12);
   });
 
-  test('headingSteps wraps from 23 to 0 and from 0 to 23', () => {
+  test('headingSteps wraps from 71 to 0 and from 0 to 71', () => {
     const b = building();
-    const wrapped = turn(at(b, { x: 5, y: 5 }, 23), 1);
+    const wrapped = turn(at(b, { x: 5, y: 5 }, 71), 1);
     expect(wrapped.headingSteps).toBe(0);
     expect(headingOf(wrapped)).toBe(0);
-    expect(turn(createExplorer(b), -1).headingSteps).toBe(23);
+    expect(turn(createExplorer(b), -1).headingSteps).toBe(71);
   });
 });

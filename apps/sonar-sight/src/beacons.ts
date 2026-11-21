@@ -1,8 +1,8 @@
 import { spatialize, wallsBetween } from '@jltnoorg/echocore';
 import type { Listener, SpatialCue, Vec2 } from '@jltnoorg/echocore';
 import type { Building, Landmark } from './building.js';
-import { BEACON_BUDGET, BEACON_RANGE_METERS, BEACON_RELEASE_SECONDS, BEACON_TUNING, BUS } from './config.js';
-import { composeGain } from './mixer.js';
+import { BEACON_BUDGET, BEACON_LOOP_TUNING, BEACON_RANGE_METERS, BEACON_RELEASE_SECONDS, BUS } from './config.js';
+import { composeGain, rearCutoffFactor } from './mixer.js';
 import { SOUNDS } from './synth/recipes.js';
 import type { SoundId } from './synth/recipes.js';
 import type { Kind } from './tags.js';
@@ -117,7 +117,8 @@ export function forgetBeacon(driver: BeaconDriver, id: string): BeaconDriver {
 
 /**
  * The loop cue of a beacon: `spatialize` with the walls between the listener and the landmark and
- * `BEACON_TUNING`, with gain `composeGain(s.gain, LEVEL of the kind's loop, BUS.beacon, duck)`.
+ * `BEACON_LOOP_TUNING` and a smooth rear cutoff (`rearCutoffFactor`), with gain
+ * `composeGain(s.gain, LEVEL of the kind's loop, BUS.beacon, duck)`.
  *
  * @param landmark - A landmark with a kind.
  * @param duck - Beacon-bus duck factor from `duckFactor`, in `[0, 1]`.
@@ -133,9 +134,12 @@ export function beaconCue(
 ): { readonly position: Vec2; readonly cue: SpatialCue; readonly spatialGain: number } {
   if (landmark.kind === null) throw new Error(`landmark ${landmark.emitterId} has no kind and is not a beacon`);
   const { position } = landmark;
-  const s = spatialize(listener, position, wallsBetween(building.scene, listener.position, position), BEACON_TUNING);
+  const s = spatialize(listener, position, wallsBetween(building.scene, listener.position, position), BEACON_LOOP_TUNING);
+  // The core dulls a source behind the listener with a hard step at 90 degrees; for a sustained loop that
+  // is an audible jump while turning, so the step is off in BEACON_LOOP_TUNING and the dulling follows the bearing.
+  const lowpassHz = Math.max(BEACON_LOOP_TUNING.minLowpassHz, s.lowpassHz * rearCutoffFactor(s.bearing));
   const level = SOUNDS[loopSoundFor(landmark.kind)].level;
-  return { position, cue: { ...s, gain: composeGain(s.gain, level, BUS.beacon, duck) }, spatialGain: s.gain };
+  return { position, cue: { ...s, lowpassHz, gain: composeGain(s.gain, level, BUS.beacon, duck) }, spatialGain: s.gain };
 }
 
 /** The loop sound of a kind: `loopExit`, `loopEscalator`, or `loopHazard`. */

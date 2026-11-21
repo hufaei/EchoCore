@@ -11,6 +11,7 @@ import { composeGain, duckFactor } from '../src/mixer.js';
 import { listenerOf, step } from '../src/motion.js';
 import { parseStoredVolume } from '../src/settings.js';
 import { planPing, planSweep } from '../src/sonar-plan.js';
+import { landmarkSound } from '../src/study.js';
 import type { SoundId } from '../src/synth/recipes.js';
 import type { Kind } from '../src/tags.js';
 import { createVariantPicker } from '../src/variants.js';
@@ -26,7 +27,8 @@ import {
 
 // This file is the one Property 8 test (tasks.md notes): one describe block with a test per source
 // of gains. Group 3: the sonar plans, step outcomes, and composeGain. Group 4: head-locked sounds,
-// parseStoredVolume, beacon loop cues with the duck, and the beacon enter and exit sounds.
+// parseStoredVolume, beacon loop cues with the duck, and the beacon enter and exit sounds. Group 8: the sound of a
+// browsed or practiced place (`landmarkSound`), for silent landmarks and beacons alike.
 
 /** The sounds the sound table plays head-locked: the UI sounds, the step, and the ping. */
 const HEAD_LOCKED_SOUNDS: readonly SoundId[] = [
@@ -164,6 +166,18 @@ describe('sonar-sight Property 8: every gain sent to the engine is in [0, 1]', (
               assertRequests([directSound(listener, landmark.position, walls, sound, BEACON_TUNING, picker, transpose)]);
             }
           }
+        }
+      }),
+    );
+  });
+
+  // R17.4: a browsed place plays `landmark` or its kind's `beaconEnter`; every landmark, not only beacons.
+  test('landmark sounds: every landmark, silent or a beacon, with its walls', () => {
+    fc.assert(
+      fc.property(buildingAndBeaconListenerArb, pickerSeedArb, playsArb, ({ building, listener }, seed, plays) => {
+        const picker = createVariantPicker(seed);
+        for (const landmark of building.landmarks) {
+          for (let i = 0; i < plays; i++) assertRequests([landmarkSound(building, listener, landmark, picker)]);
         }
       }),
     );

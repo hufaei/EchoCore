@@ -6,16 +6,16 @@ import { createTuning } from '@jltnoorg/echocore';
 export const STEP_METERS = 0.5;
 /** Radius of the listener's body for collisions and the bounds inset, in meters. */
 export const BODY_RADIUS_METERS = 0.25;
-/** One turn step, in radians (15 degrees). */
-export const TURN_STEP_RADIANS = Math.PI / 12;
+/** One turn step, in radians (5 degrees). */
+export const TURN_STEP_RADIANS = Math.PI / 36;
 /** Turn steps in a full circle. */
-export const TURN_STEPS_PER_CIRCLE = 24;
+export const TURN_STEPS_PER_CIRCLE = 72;
 /** Turn steps of one Shift turn (90 degrees). */
-export const SHIFT_TURN_STEPS = 6;
+export const SHIFT_TURN_STEPS = 18;
 /** Shortest interval between accepted auto-repeated steps, in seconds (at most 2 m/s). */
 export const STEP_REPEAT_SECONDS = 0.25;
 /** Shortest interval between accepted auto-repeated turns, in seconds. */
-export const TURN_REPEAT_SECONDS = 0.15;
+export const TURN_REPEAT_SECONDS = 0.05;
 
 // Tunings, buses, and the snapshot.
 
@@ -34,6 +34,18 @@ export const BEACON_TUNING = createTuning({
   pitchNear: 1,
   pitchFar: 1,
 });
+/**
+ * Tuning of a sustained beacon loop. The core dulls a source behind the listener with a hard step at
+ * 90 degrees, which a loop turns into an audible jump while the user turns, so the step is off here
+ * (`rearLowpassFactor: 1`) and `rearCutoffFactor` spreads the dulling over the turn instead.
+ */
+export const BEACON_LOOP_TUNING = createTuning({ ...BEACON_TUNING, rearLowpassFactor: 1 });
+/** Bearing, in radians from straight ahead, up to which a beacon loop is not dulled (60 degrees). */
+export const REAR_START_RADIANS = Math.PI / 3;
+/** Bearing, in radians from straight ahead, from which a beacon loop is dulled as much as it gets (150 degrees). */
+export const REAR_FULL_RADIANS = (5 * Math.PI) / 6;
+/** Cutoff factor of a beacon loop directly behind the listener: 6 kHz from 20 kHz, in `(0, 1]`. */
+export const REAR_MIN_FACTOR = 0.3;
 
 /** Linear gain of each bus, in `[0, 1]`. */
 export const BUS = { sonar: 1, beacon: 0.6, ui: 0.7 } as const;
@@ -92,10 +104,48 @@ export const REVEAL_FADE_SECONDS = 1.2;
 export const REMEMBERED_OPACITY = 0.35;
 /** Scale of the sonar and overlay canvases, in CSS pixels per meter (multiply by the device pixel ratio). */
 export const PIXELS_PER_METER_CSS = 24;
-/** Sonar accent color, the core renderer's default cyan. */
-export const SONAR_COLOR = '#00e5ff';
+/** Sonar accent color (amber, `--pulse`): renderer color, bump flash, and beacon dots. */
+export const SONAR_COLOR = '#ffd23f';
+/** Scope ink (`--scope-ink`): listener, landmark rings, pins, and beacon edge cues. */
+export const SCOPE_INK = '#f3efe6';
+/** Scope muted ink (`--scope-muted`): landmark names and the N indicator. */
+export const SCOPE_MUTED = '#a9b4c6';
+/** Scope background (`--scope`): the pin name chip fill. */
+export const SCOPE_BACKGROUND = '#0b1220';
+/**
+ * Marker color of each beacon kind on the scope: the light version of the badge color in the places list
+ * (exit green, escalator blue, hazard yellow), light enough to read on the dark scope.
+ */
+export const SCOPE_KIND_COLORS = { exit: '#4ade80', escalator: '#60a5fa', hazard: '#ffd23f' } as const;
+/** Seconds one place sound is given before the next may start, so browsing never stacks place sounds. */
+export const PLACE_GAP_SECONDS = 0.5;
+/** Beacon-bus factor while a place sound plays (about -12 dB), so the continuous loops do not mask it. */
+export const PLACE_DUCK_FACTOR = 0.25;
 
+// Study.
+/** Distance under which the listener counts as standing at a place, in meters. */
+export const AT_PLACE_METERS = 0.01;
+/** Time a pin ring and name chip stay at full strength, in seconds. */
+export const PIN_HOLD_SECONDS = 1.5;
+/** Fade of a pin after the hold, in seconds; halved under reduced motion. */
+export const PIN_FADE_SECONDS = 0.5;
+/** Time the pin's edge cue lasts, in seconds. */
+export const PIN_CUE_SECONDS = 2.0;
+/** Strength of the pin's edge cue, in [0, 1]. */
+export const PIN_CUE_STRENGTH = 0.9;
 // Sound variation.
 
 /** Seed of the play-time variant picker, separate from the synthesis seeds. */
 export const VARIANT_PICKER_SEED = 0x50a7;
+// Practice.
+/** Questions in one practice, at most. */
+export const PRACTICE_ROUNDS = 5;
+/** Largest bearing error that still counts as correct, in radians (45 degrees). */
+export const PRACTICE_PASS_RADIANS = Math.PI / 4;
+/** Nearest a place may be to the listener to be asked about, in meters. */
+export const PRACTICE_MIN_DISTANCE_METERS = 1;
+/**
+ * How long a practice text keeps the announcement slot, in seconds. A practice text carries the question, so a
+ * later polite message must not replace it while it waits for the announcement throttle.
+ */
+export const PRACTICE_TEXT_HOLD_SECONDS = 1.0;

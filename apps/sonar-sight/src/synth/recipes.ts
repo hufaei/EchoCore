@@ -12,6 +12,7 @@ export type SoundId =
   | 'toggleOn'
   | 'toggleOff'
   | 'whereAmI'
+  | 'landmark'
   | 'start'
   | 'error'
   | 'beaconEnter'
@@ -47,6 +48,7 @@ export const SOUNDS: Readonly<Record<SoundId, SoundInfo>> = {
   toggleOn: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
   toggleOff: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
   whereAmI: { variants: 3, pitchOffset: 0.01, bus: 'ui', level: 0.3 },
+  landmark: { variants: 3, pitchOffset: 0.01, bus: 'beacon', level: 0.45 },
   start: { variants: 1, pitchOffset: 0, bus: 'ui', level: 0.25 },
   error: { variants: 1, pitchOffset: 0, bus: 'ui', level: 0.3 },
   beaconEnter: { variants: 3, pitchOffset: 0.01, bus: 'beacon', level: 0.4 },
@@ -339,6 +341,11 @@ const BUILDERS: Readonly<Record<SoundId, (rng: Rng) => RecipeBody>> = {
     oneShot(0.12, [seededTone(rng, 0, NOTE.D6, 0.003, 0.015, 0.05, 0.1), seededTone(rng, 0.07, NOTE.A5, 0.003, 0.015, 0.05, 0.1)]),
   whereAmI: (rng) =>
     oneShot(0.3, [seededTone(rng, 0, NOTE.D5, 0.005, 0.12, 0.3, 0.1), seededTone(rng, 0, NOTE.Fs5, 0.005, 0.12, 0.3, 0.1)]),
+  // A wooden knock: an inharmonic second partial (3.9) with seeded weights, a fixed decay, and a 4 kHz body low-pass.
+  landmark: (rng) => {
+    const partials = [1, 3.9].map((ratio, i) => ({ ratio, amplitude: spread(rng, i === 0 ? 1 : 0.25, WEIGHT_SPREAD) }));
+    return oneShot(0.22, [struck(0, NOTE.Fs5, partials, envelope(0.003, 0.07, 0.22))], undefined, 4000);
+  },
   // One variant: no jitter. Each note rings until the 500 ms end.
   start: () =>
     oneShot(0.5, [
@@ -367,6 +374,9 @@ const BUILDERS: Readonly<Record<SoundId, (rng: Rng) => RecipeBody>> = {
     bodyLowpassHz: BODY_LOWPASS_HZ,
   }),
   // 73.5, 110.25, and 147 Hz as partials 1, 1.5, and 2 of 73.5 Hz: 294, 441, and 588 cycles per 4 s.
+  // That low hum alone is hard to hear on small speakers and earbuds, so two mid-range layers sit on top:
+  // a 220 and 440 Hz hum (880 and 1760 cycles per 4 s) and a soft A5 tick twice a second, loud and soft
+  // in turn, like the step plates of a moving stair.
   loopEscalator: () => ({
     durationSeconds: 4,
     loop: true,
@@ -382,6 +392,19 @@ const BUILDERS: Readonly<Record<SoundId, (rng: Rng) => RecipeBody>> = {
         amplitude: 1,
         modulation: { type: 'wobble', rateHz: 0.5, depth: 0.3 },
       },
+      {
+        sustain: true,
+        frequencyHz: 220,
+        partials: [
+          { ratio: 1, amplitude: 1 },
+          { ratio: 2, amplitude: 0.4 },
+        ],
+        amplitude: 0.4,
+        modulation: { type: 'wobble', rateHz: 0.5, depth: 0.3 },
+      },
+      ...Array.from({ length: 8 }, (_, i) =>
+        struck(i * 0.5, NOTE.A5, harmonics(1, 0.35), envelope(0.003, 0.04, 0.2), i % 2 === 0 ? 0.55 : 0.32),
+      ),
     ],
     noise: { sustain: true, amplitude: dB(-18), filter: { type: 'lowpass', frequencyHz: 400 } },
     bodyLowpassHz: BODY_LOWPASS_HZ,

@@ -27,7 +27,7 @@ The core contains no business or game rules. Charts, floor plans, keys, doors, w
 An accessibility tool for getting familiar with a building before a visit. It is not a navigation aid. Minimal lab look. Fully keyboard operable, with a one-key blackout mode that covers the screen for blind testing.
 
 - **Mode A, hear a chart (stretch goal, ADR-0002).** Load stock, ECG, or custom CSV series. Scan with the arrow keys: pitch follows the value and stereo pan follows the position along the x-axis. Crossing a threshold plays an alert tone from the matching direction, with a sonar pulse on the canvas.
-- **Mode B, preview a building (MVP).** Load a floor plan (hospital lobby, subway station, mall) or import a `.echocore.json` scene. Move and turn a virtual listener. Walls ahead return crisp echoes; escalators, exits, and hazards emit faint continuous beacons heard through walls from their real direction.
+- **Mode B, preview a building (MVP).** Load a floor plan (hospital lobby, subway station, mall) or import a `.echocore.json` scene. Move and turn a virtual listener. Walls ahead return crisp echoes; escalators, exits, and hazards emit faint continuous beacons heard through walls from their real direction. Mode B has three steps (ADR-0006): **Learn** (`+` and `-` play the next or previous place from its true direction, `F` faces it), **Walk** (move, ping, sweep, beacons), and **Test** (`P` starts a five-question pointing practice, judged within 45 degrees, nothing stored). The look is a light signage board with one dark scope and amber pulses, deliberately unlike EchoCrypt.
 
 ## App 2: `apps/echo-crypt` (EchoCrypt)
 
