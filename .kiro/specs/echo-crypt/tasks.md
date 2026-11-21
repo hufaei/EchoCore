@@ -263,6 +263,55 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     - _Requirements: R13.11, R19.1, R19.2, R19.3_
   - [ ] 9.5 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, the reviewer's whole-app review finds no blocking issues, and after the merge to `main` the Pages deployment item passes
 
+- [ ] 10. Threat cue, first-time guide, and sound sets (changes from the first owner playtest)
+  - Built implementation first, then tests (owner decision: no test-first for this group). Each implementation task runs the existing tests and leaves the workspace typechecking.
+  - [x] 10.1 Implement the new threat cue
+    - `config.ts`: the cue constants (color stops, the 0.45 floor, the 1.5 m fade-in, the pulse range 0.6 to 1 and rate 1.5 Hz); remove `THREAT_MAX_STRENGTH` and `THREAT_MODE_WEIGHT` when nothing else uses them.
+    - `threat.ts`: `threatStrength(d)`, `threatColor(d)`, `huntPulse(nowSeconds)`, and `threatCues(listener, wraiths, nowSeconds)` per "Threat cues". `main.ts` passes the frame's `now` (seconds) and nothing else changes there.
+    - The tests of 10.2 already exist in the working tree; make them pass.
+    - Reworked in 10.12: the game now draws `threatWaves` as ripples on the overlay canvas and no longer calls `threatCues`, `huntPulse`, or `sonar.setDirectionCues`; those stay in `threat.ts` and `config.ts` with their tests.
+    - _Requirements: R12.2, R12.6, R15.1_
+  - [x] 10.2 Threat cue tests
+    - `test/threat.test.ts` (the new `threat` row of the design), `test/threat.property.test.ts` (Property 10), and the Property 7 bound `[0, 1]` in `test/gains.property.test.ts`. Review them against the design and fix gaps; keep generators local.
+    - _Requirements: R12.2, R12.6_
+    - _Properties: 7, 10_
+  - [x] 10.3 Implement `guide.ts` and the storage keys
+    - `guide.ts` (pure, no DOM): `guideStep(state, obs)`, `CARD_TEXT`, `CONTROLS_HINT`, `NOISE_HINT`, `WAVE_HINT`, the state and observation types, `INITIAL_GUIDE_STATE` (as reworked in 10.12). `settings.ts`: add `guideDone: 'echo-crypt.guideDone'` and `devSoundSet: 'echo-crypt.dev.soundSet'` to `STORAGE_KEYS`. `config.ts`: the guide numbers (noise hint at 0.15 for 8 s, wave hint 8 s, hint delay 2 s, 3 m).
+    - _Requirements: R20.1, R20.2, R20.3, R20.4, R20.5_
+  - [x] 10.4 Guide tests
+    - `test/guide.test.ts` (the `guide` row of the design), `test/guide.property.test.ts` (Property 11, local generators), and the `guideDone` and `devSoundSet` keys in `test/settings.test.ts`.
+    - _Requirements: R20.1, R20.2, R20.3, R20.4, R20.5_
+    - _Properties: 11_
+  - [x] 10.5 Wire the guide
+    - `index.html`, `style.css`, `ui.ts`, `main.ts`: `<dialog id="dlg-guide">` with a title, text, Continue (focused), and "Skip the guide"; the freeze and continue flow of the design's "First-time guide" (release held input, remember and restore pointer lock, `pause` snapshot, canvases keep drawing, the pause triggers return while a card is open, Escape continues); the observation built each frame; the inline hint line replaces the two old hint lines; each hint announced once in the live region; `lose-tip` on the lose screen; the guide flag written on clearing level 1, on skip, and from the "First-time guide" checkbox in the settings screen and the pause menu.
+    - Load the `jl-emil-design-eng` and `jl-animate` skills before writing the card's motion.
+    - _Requirements: R20.1 to R20.9, R15.5, R16.4_
+  - [x] 10.6 Implement `synth/sets.ts`
+    - Pure module per "Sound sets": `SOUND_SET_IDS`, `DEFAULT_SOUND_SET`, `applySoundSet(recipes, id)`, `parseSoundSet(raw)`, the `Voicing` table with the starting values. No wiring and no change to `recipes.ts` or `render.ts`.
+    - _Requirements: R21.1, R21.4, R21.5_
+  - [x] 10.7 Sound set tests
+    - `test/recipes.test.ts`: run every existing check for the shipped recipes and again for each set from `SOUND_SET_IDS` (`it.each`). `test/sound-sets.test.ts`: the `sound-sets` row of the design.
+    - _Requirements: R13.2, R13.8, R13.9, R13.10, R14.1, R14.2, R21.1, R21.4_
+  - [x] 10.8 Wire the sound sets
+    - Choose the set once at startup (`DEFAULT_SOUND_SET` in production; in a development build `?sounds=` over the stored key over the default) and render the bank from `applySoundSet(RECIPE_LIST, id)`. The "Sound set" select in the settings screen and the pause menu is shown only when `import.meta.env.DEV` (`ui.ts` removes it otherwise); it writes `echo-crypt.dev.soundSet` and calls `location.reload()`. Production ignores the key and the URL parameter.
+    - `pnpm --filter echo-crypt build` must succeed.
+    - _Requirements: R21.2, R21.3_
+  - [x] 10.9 Docs
+    - Use the `jl-doc-steward` skill. `apps/echo-crypt/README.md`: the threat cue (distance, color, hunting; the sound-wave ripples since 10.12), the first-time guide and how to see it again, and the development sound sets (`?sounds=`, the select, how to promote a favorite). Docs describe what the code does today.
+    - _Requirements: R19.3_
+  - [ ] 10.10 Owner checks and the listening choice
+    - The owner runs the new "First-time guide" and "Sound sets (development build)" checklists and the sound-ripple items of "Visual, sound off", tunes the cue's stops and floor in `config.ts` and the ripples' look (the `WAVE_*` constants in `view.ts`) on screen, listens to the four sets, and names the favorite. Promoting it changes `DEFAULT_SOUND_SET`; tuning goes into `config.ts` and the `Voicing` table.
+    - _Requirements: R12.2, R20, R21_
+  - [x] 10.11 Checkpoint: `pnpm typecheck`, `pnpm test`, and `pnpm build` pass, and the reviewer's review of the group finds no blocking issues
+  - [x] 10.12 Light hints, one wake card, sound-wave ripples, and hunt speed 2.5 (owner decisions: a first clap must never freeze the game, and sound waves replace the red edge cue)
+    - `guide.ts`: `CardId` is `'wake'` only (the noise card, the arc card, and the clap hint are gone); `GuideObservation` is `{ done, levelIndex, outcome, playSeconds, movedMeters, clapped, noiseRaisedSeconds, waveSeenSeconds, keyTakenNow }`; `GuideState` is `{ shown, noiseHintDone, waveHintDone }`; `GuideResult` is `{ state, card, hint, noiseHint }`; `NOISE_HINT` and `WAVE_HINT` join `CONTROLS_HINT`. `config.ts`: `GUIDE_NOISE_HINT_AT` (0.15), `GUIDE_NOISE_HINT_SECONDS` (8), `GUIDE_WAVE_HINT_SECONDS` (8).
+    - `main.ts`, `ui.ts`, `index.html`, `style.css`: `#hud-noise-hint` directly above the noise bar with the `guided` class on `.hud-noise`; the wave hint on the centered `#hud-hint` line, taking priority over the controls line; each light hint announced once when its text changes; `noiseRaisedSeconds` and `waveSeenSeconds` tracked per attempt in play time; only the wake card freezes the game, and it waits until a clap reveal has faded. Placeholder styling from existing tokens only; the owner restyles it.
+    - Sound-wave ripples replace the red edge arc: `threat.ts` adds `ThreatWave` and `threatWaves`; `view.ts` adds `drawThreatWaves` and the `WAVE_*` constants and draws on the overlay canvas; `main.ts` no longer calls `setDirectionCues`. `threatCues`, `huntPulse`, and the `HUNT_PULSE_*` constants stay in the code and tests, unused by the game. `threatWaves` and `drawThreatWaves` have no automated test; the "Visual, sound off" checklist covers them.
+    - `config.ts`: the wraith hunt speed is 2.5 m/s; patrol 1.0 and investigate 1.6 are unchanged.
+    - `test/guide.test.ts` and `test/guide.property.test.ts` follow the design's `guide` row and Property 11; `apps/echo-crypt/README.md` follows the code.
+    - _Requirements: R12.2, R12.6, R15.1, R20.3, R20.4, R20.5, R20.8_
+    - _Properties: 11_
+    - _Properties: 11_
 ## Notes
 
 - Tests come first on purpose. The dependency graph schedules each test task before its implementation task, and each test-first pair leaves failing tests until its implementation lands.
@@ -273,7 +322,8 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
 - Parallel work with SonarSight: EchoCrypt group 1 owns the shared scaffold (root script order, `pages.yml`, `site/index.html`), which SonarSight task 1.2 skips when it has landed. Whichever app lands first does the shared work; the two must not edit `pages.yml` or `site/index.html` at the same time. After EchoCrypt group 1, SonarSight groups 2 to 5 do not depend on EchoCrypt and can run in parallel with any EchoCrypt group. Task 8.6's split-screen shot needs SonarSight deployable.
 - Property 7 has one test file, `test/gains.property.test.ts`, created in 4.4 and extended in 5.10 and 7.1. Properties 2 and 5 call `step` on whole runs, so they cover later groups without edits and are re-run in 5.9. Property 6's base set grows with the shipped levels through `test/arbitraries.ts`.
 - The design does not reference task numbers, except that its "listening pass (task)" in the sound notes is task 8.4.
-- Owner tasks: 8.4, 8.5, 8.6, 9.1, and 9.2 need the owner (headphones, testers, browsers). Agents prepare the build and the report templates and never start the dev server.
+- Group 10 follows the first owner playtest (the first loss showed that level 1 gave no warning and no reason, and the threat cue was too dim to see). Tasks 10.1, 10.3, 10.5, and 10.8 all edit `main.ts`, `ui.ts`, `index.html`, `style.css`, `settings.ts`, or `config.ts`, so they run one at a time; the test tasks and the pure module 10.6 run in parallel with them where the graph says so. Task 10.12 follows later owner decisions (a first clap never freezes the game, sound-wave ripples replace the red edge arc, and the hunt speed is 2.5 m/s); it also edits `guide.ts`, `threat.ts`, and `view.ts`, and it reworks what 10.1, 10.3, and 10.5 built.
+- Owner tasks: 8.4, 8.5, 8.6, 9.1, 9.2, and 10.10 need the owner (headphones, testers, browsers). Agents prepare the build and the report templates and never start the dev server.
 - Sound defaults (variant counts, pitch and level offsets, 3 dB ducking, 80 ms and 300 ms ramps) come from the owner's Celeste reference. They are replaced when the owner's FMOD screenshots arrive (R13.14), in task 8.4 or whenever they arrive; the screenshots do not block any task.
 - App code imports only from `@jltnoorg/echocore`. A gap in the core API or the `.echocore.json` format found during this plan goes to the `core-sdk` spec first (`workflow.md`); this plan changes neither. Known gaps are listed in the design's open question 14 and are worked around in the app.
 
@@ -312,7 +362,14 @@ References: requirements in [requirements.md](requirements.md) (R1 to R19), modu
     { "id": 27, "tasks": ["8.5"] },
     { "id": 28, "tasks": ["8.6"] },
     { "id": 29, "tasks": ["9.1", "9.2", "9.3"] },
-    { "id": 30, "tasks": ["9.4"] }
+    { "id": 30, "tasks": ["9.4"] },
+    { "id": 31, "tasks": ["10.1", "10.6"] },
+    { "id": 32, "tasks": ["10.3"] },
+    { "id": 33, "tasks": ["10.2", "10.4", "10.5", "10.7"] },
+    { "id": 34, "tasks": ["10.8"] },
+    { "id": 35, "tasks": ["10.9"] },
+    { "id": 36, "tasks": ["10.12"] },
+    { "id": 37, "tasks": ["10.10"] }
   ]
 }
 ```
