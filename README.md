@@ -1,95 +1,139 @@
-# EchoCore v2
+<div align="center">
+  <img src="docs/assets/echocore-mark.svg" alt="EchoCore logo" width="112" />
 
-Hear the shape of a room. EchoCore is a zero-backend TypeScript SDK for 2D acoustic ray probing, binaural spatial audio, and sonar-style visuals in the browser, plus two very different apps built on the same skeleton.
+  <h1>EchoCore v2</h1>
 
-Built for Kiroween 2026: **Skeleton Crew** track, with a companion entry for **Best Kiro Crew App**.
+  <p><strong>Hear the shape of a room.</strong></p>
 
-> **Status:** the core SDK is implemented to the [`core-sdk` spec](.kiro/specs/core-sdk/): scene format, ray probing, occlusion, wall-sliding movement, spatial mapping, audio engine with runtime volume, and sonar renderer (see [`packages/core/README.md`](packages/core/README.md)). It is named `@jltnoorg/echocore` and is not on npm yet; a workflow publishes it when the owner pushes a release tag ([releasing](docs/releasing.md)). `pnpm install`, `pnpm test`, `pnpm typecheck`, and `pnpm build` work. **EchoCrypt** is playable: three levels, synthesized sound, menus, and settings, built to the [`echo-crypt` spec](.kiro/specs/echo-crypt/) (see [`apps/echo-crypt/README.md`](apps/echo-crypt/README.md)). **SonarSight** Mode B (preview a building, in three steps: Learn, Walk, Test, with a light signage look) is built to the [`sonar-sight` spec](.kiro/specs/sonar-sight/) (see [`apps/sonar-sight/README.md`](apps/sonar-sight/README.md)). For both apps the owner's listening pass and playtest, SonarSight's blind test, and the browser manual checklists (including the deferred core audio and canvas checklists) are still pending.
+  <p>
+    A zero-backend TypeScript SDK for 2D acoustic ray probing, binaural spatial audio,<br />
+    and sonar-style visuals—plus two very different browser apps built on the same skeleton.
+  </p>
 
-Live site, once the Pages workflow has run on `main`: <https://hufaei.github.io/EchoCore/> (landing page), <https://hufaei.github.io/EchoCore/echo-crypt/> (EchoCrypt), and <https://hufaei.github.io/EchoCore/sonar-sight/> (SonarSight).
+  <p>
+    <a href="https://github.com/hufaei/EchoCore/actions/workflows/ci.yml"><img src="https://github.com/hufaei/EchoCore/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f4b84a" alt="MIT license" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22 or later" /></a>
+    <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript strict" /></a>
+    <!-- TODO: After the first npm release, replace this badge with https://img.shields.io/npm/v/@jltnoorg/echocore and link to the package. -->
+    <a href="docs/releasing.md"><img src="https://img.shields.io/badge/npm-release%20pending-cb3837?logo=npm&logoColor=white" alt="npm release pending" /></a>
+  </p>
+</div>
 
-## What is in this repository
+Built for **Kiroween 2026 — Skeleton Crew**, with a companion entry for **Best Kiro Crew App**.
 
-| Path | What it is |
+## Explore EchoCore
+
+| Destination | Link |
 | --- | --- |
-| `packages/core` | `@jltnoorg/echocore`, the shared skeleton SDK |
-| `apps/sonar-sight` | SonarSight, an accessibility tool for previewing a building's layout by ear |
-| `apps/echo-crypt` | EchoCrypt, a stealth-horror escape game played mostly by ear |
-| `.kiro/` | Specs, steering, custom agents, skills, and hooks used to build the project |
+| EchoCrypt | [Play in the browser](https://hufaei.github.io/EchoCore/echo-crypt/) |
+| SonarSight | [Open in the browser](https://hufaei.github.io/EchoCore/sonar-sight/) |
+| Demo video | <!-- TODO: Add the public demo video URL. --> _Link pending_ |
+| Kiroween submission | <!-- TODO: Add the Kiroween submission URL. --> _Link pending_ |
+| npm package | <!-- TODO: Add https://www.npmjs.com/package/@jltnoorg/echocore after the first release. --> _Not published yet_ |
+| Map Scout companion | <!-- TODO: Add the public echocore-map-scout repository URL. --> _Repository link pending_ |
 
-## The skeleton: `@jltnoorg/echocore`
+The GitHub Pages links become available after the Pages workflow has run successfully on `main`.
 
-The core knows three things: **walls**, **emitters** (sound sources), and a **listener**. It contains no business or game rules. On top of those three concepts it provides:
+## One skeleton, two applications
 
-- **2D acoustic ray probing.** Rays cast from the listener measure reflection distances off walls and occlusion between each emitter and the listener.
-- **3D binaural audio.** The browser's native Web Audio HRTF panner renders left, right, front, and back, and occluded emitters sound muffled through walls.
-- **Sonar visuals.** Pulse rings expand across a dark `<canvas>` and briefly outline walls they hit, so the spatial layout is readable with the sound off.
+EchoCore turns a small set of spatial concepts—**walls**, **emitters**, and a **listener**—into sound and visuals. The same core supports an accessibility tool and a stealth-horror game without containing either application's business rules.
 
-The core has zero runtime dependencies. It also defines the versioned `.echocore.json` scene format that the apps and the companion Crew App share.
+| Project | What it does |
+| --- | --- |
+| **SonarSight** | A keyboard-operable way to become familiar with a building before a visit. Learn landmarks, walk a virtual listener through the floor plan, and practice pointing toward places from memory. It is a familiarization tool, **not a navigation aid**. |
+| **EchoCrypt** | A short stealth-horror game played mostly by ear. Clap to reveal the crypt with a cyan sonar pulse, manage the noise you make, distract blind wraiths, find the key, and escape across three hand-made levels. |
+| **`@jltnoorg/echocore`** | The shared TypeScript SDK and versioned `.echocore.json` scene format. It has zero runtime dependencies and can be used independently of either app. |
 
-## Apps
+## What the core provides
 
-### SonarSight
+- **2D acoustic ray probing:** cast rays, find wall hits and reflection paths, and count occluding walls between two points.
+- **Binaural spatial audio:** use the browser's native Web Audio HRTF panner for direction, distance, and muffled sound through walls.
+- **Sonar rendering:** reveal wall outlines as expanding pulse rings reach them on a Canvas 2D view.
+- **Wall-sliding movement:** move listeners through a scene without crossing walls.
+- **Portable scenes:** validate, parse, and serialize the shared `.echocore.json` format.
 
-A fully keyboard-operable tool with a one-key blackout mode for blind testing. It looks like a light signage board with one dark sonar scope and amber pulses, unlike EchoCrypt. It is a familiarization tool, not a navigation aid. See [`apps/sonar-sight/README.md`](apps/sonar-sight/README.md) and [ADR-0006](docs/adr/0006-sonarsight-learn-walk-test.md).
+Distances, bearings, and occlusion come from true geometry. The mapping from geometry to sound is deliberately stylized and tunable; EchoCore does not attempt physically accurate room acoustics.
 
-- **Preview a building (built).** Load a fictional clinic lobby or subway concourse, or import a `.echocore.json` scene, then work through three steps. **Learn:** `+` and `-` play the next or previous place from its true direction, and `F` turns you to face it. **Walk:** move and turn a virtual listener: walls ahead return crisp echoes, while exits chime, escalators hum, and hazards pulse quietly through walls from their real direction. **Test:** `P` starts a five-question pointing practice: you turn to face a named place from memory, press Enter, and hear how far off you were (correct within 45 degrees).
-- **Hear a chart (stretch goal, not built yet; [ADR-0002](docs/adr/0002-sonarsight-mvp-is-building-preview.md)).** Load stock, ECG, or custom CSV data and scan it with the arrow keys. Pitch follows the value, stereo pan follows the position, and threshold crossings sound an alert from the matching direction.
+Read the [SDK documentation](packages/core/README.md) for installation, examples, coordinates, and the complete public API.
 
-### EchoCrypt
+## Quick start
 
-A dark, minimal stealth-horror game. No login, three hand-designed levels.
-
-The screen is almost fully black. Press Space to clap and a cyan sonar ripple reveals walls, keys, and doors for about 1.5 seconds. Clapping and running fill a noise meter that draws blind wraiths toward you. Listen through headphones to track them through walls, sneak along walls, or throw stones to lure them away, then find the key and escape.
-
-## Companion Crew App: `echocore-map-scout`
-
-A separate public repository. A Kiro Crew App that turns SVG floor plans (and later raw CSV tables) into `.echocore.json` scene packages (walls, exits, anomalous data points) that SonarSight imports directly. Link to be added.
-
-## How Kiro is used
-
-- **Specs** constrain the public interface of the core and each app (`.kiro/specs/`).
-- **Property-based tests** (Vitest + fast-check) check the core's math invariants: ray probes always terminate, gains stay inside a safe range, stereo pan never inverts left and right, and results are unchanged when the whole scene moves rigidly.
-- **Steering** (`.kiro/steering/`) records the product, stack, structure, conventions, workflow, and testing rules, plus file-scoped rules for the core and each app.
-- **Custom agents** (`.kiro/agents/`):
-
-  | Agent | Role |
-  | --- | --- |
-  | `dev-planner` | Turns spec tasks into briefs and dispatches them to sub-agents. Never writes code. |
-  | `test-writer` | Writes property and example tests following `jl-test-philosophy`. Edits test files only. |
-  | `reviewer` | Read-only review for functional bugs, minimal implementation (`jl-ponytail`), and test value (`jl-test-philosophy`). |
-
-- **Skills** (`.kiro/skills/`) are vendored from [hufaei/my-skills](https://github.com/hufaei/my-skills), covering documentation, testing philosophy, minimal implementation, UI and motion design, and sub-agent driven development.
-- **Hooks** (`.kiro/hooks/`):
-
-  | Hook | Trigger | Action |
-  | --- | --- | --- |
-  | `check-after-spec-task` | A spec task completes | `pnpm check` (typecheck, then tests) |
-  | `guard-dangerous-commands` | Before a shell command | Blocks force pushes, hard resets, forced cleans and branch deletes, and recursive deletes until the owner approves |
-  | `core-tests-on-save` | A file under `packages/core/src/` is saved | Core tests only |
-
-## Documents
-
-- [Product brief](docs/product-brief.md): the detailed product definition, including controls, mechanics, wireframes, and the demo plan.
-- [Concept review](docs/concept-review.md): risks, recommendations, scope priorities, and decisions.
-- [Architecture decision records](docs/adr/README.md).
-
-## Getting started
-
-Requirements: Node.js 22 or later, pnpm, and headphones.
+Requirements: **Node.js 22 or later**, **pnpm**, and a desktop browser. Headphones are recommended; start at a moderate volume.
 
 ```sh
+git clone https://github.com/hufaei/EchoCore.git
+cd EchoCore
 pnpm install
-pnpm test                                  # builds the core first, then runs every package's tests
-pnpm --filter @jltnoorg/echocore build     # once before a dev server: apps read the core from its dist
+pnpm --filter @jltnoorg/echocore build
+```
+
+Run either app in development mode:
+
+```sh
 pnpm --filter echo-crypt dev
 pnpm --filter sonar-sight dev
 ```
 
+Run the repository checks and production builds:
+
+```sh
+pnpm check
+pnpm build
+```
+
+### npm package
+
+The core is prepared to publish publicly as **`@jltnoorg/echocore`**, but is not on npm yet. The release workflow uses GitHub Actions and npm trusted publishing.
+
+<!-- TODO: After publication, add the install command here:
+npm install @jltnoorg/echocore
+-->
+
+See the [release guide](docs/releasing.md) for the publishing process.
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| `packages/core` | The `@jltnoorg/echocore` SDK |
+| `apps/sonar-sight` | The building-familiarization app |
+| `apps/echo-crypt` | The stealth-horror game |
+| `site` | The GitHub Pages landing page |
+| `docs` | Product brief, release guide, and architecture decisions |
+| `.kiro` | Specs, steering, custom agents, skills, and hooks |
+
+## Companion Crew App
+
+**`echocore-map-scout`** is a separate public repository. It turns SVG floor plans into validated `.echocore.json` scenes that SonarSight can import directly.
+
+<!-- TODO: Replace this note with the repository link once public. -->
+
+## Built with Kiro
+
+EchoCore uses Kiro specs to constrain the core and app interfaces, steering documents to record project conventions, and custom agents and hooks to support development. Property-based tests with Vitest and fast-check check spatial invariants such as bounded ray probes, safe gain ranges, correct stereo direction, and rigid-motion invariance.
+
+- [Product brief](docs/product-brief.md)
+- [Concept review](docs/concept-review.md)
+- [Architecture decision records](docs/adr/README.md)
+- [Core specification](.kiro/specs/core-sdk/)
+
+## Project status
+
+The core SDK and both browser apps are implemented. CI runs typechecking, automated tests, production builds, and an npm package dry run. Owner-led listening passes, full playtesting, SonarSight's blind test, and the remaining manual browser, audio, and canvas checklists are still pending.
+
+SonarSight currently implements building preview with **Learn, Walk, Test**. Chart sonification remains an unimplemented stretch goal.
+
 ## Tech stack
 
-TypeScript (strict, ESM), pnpm workspaces, Vite, Canvas 2D, Web Audio API, Vitest, fast-check. No UI framework and no backend.
+TypeScript (strict, ESM) · pnpm workspaces · Vite · Web Audio API · Canvas 2D · Vitest · fast-check
+
+No backend, accounts, UI framework, or runtime dependencies in the core SDK.
 
 ## License
 
-[MIT](LICENSE). Vendored skills under `.kiro/skills/` keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+EchoCore is licensed under the **[MIT License](LICENSE)**.
+
+**Copyright (c) 2026 [hufaei](https://github.com/hufaei).**
+
+Vendored skills under `.kiro/skills/` retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

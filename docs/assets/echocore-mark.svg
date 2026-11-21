@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">EchoCore</title>
+  <desc id="desc">An amber listener emits cyan echoes inside a geometric room.</desc>
+  <rect x="3" y="3" width="122" height="122" rx="28" fill="#07151d" stroke="#183541" stroke-width="2"/>
+  <path d="M28 82V43h23M100 82V43H77" fill="none" stroke="#31515d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47 70a17 17 0 0 1 34 0" fill="none" stroke="#55f2ef" stroke-width="5" stroke-linecap="round"/>
+  <path d="M37 70a27 27 0 0 1 54 0" fill="none" stroke="#20d9e8" stroke-width="4" stroke-linecap="round" opacity=".78"/>
+  <path d="M27 70a37 37 0 0 1 74 0" fill="none" stroke="#14b8cf" stroke-width="3" stroke-linecap="round" opacity=".48"/>
+  <circle cx="64" cy="70" r="9" fill="#f4b84a" opacity=".16"/>
+  <circle cx="64" cy="70" r="5" fill="#ffc95c"/>
+  <path d="M47 93h34" fill="none" stroke="#55f2ef" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="28" cy="88" r="2.5" fill="#55f2ef"/>
+  <circle cx="100" cy="88" r="2.5" fill="#55f2ef"/>
+</svg>
