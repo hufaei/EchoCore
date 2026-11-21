@@ -64,6 +64,7 @@
         <div class="hud-clap" id="hud-clap"><span class="ring"></span><span class="label" id="hud-clap-label">Clap ready</span></div>
         <div class="hud-key" id="hud-key">Key: none</div>
         <div class="hud-noise"><div class="fill" id="hud-noise"></div></div>
+<div class="hud-noise-hint" id="hud-noise-hint"></div>
         <div class="hud-overlay" id="hud-overlay" hidden>Hearing overlay (H)</div>
         <div class="hud-hint" id="hud-hint"></div>
         <div class="hud-door" id="hud-door"></div>
@@ -103,12 +104,21 @@
   <dialog id="dlg-lose" class="end lose" aria-labelledby="lose-heading">
     <h2 id="lose-heading" class="title">Caught</h2>
     <p id="lose-detail">A wraith found you in the dark.</p>
+    <p id="lose-tip" class="hint" hidden>Tip: press H while playing to see what the wraith hears, then try again.</p>
     <div class="menu-buttons">
       <button type="button" id="btn-retry" class="primary">Retry (R)</button>
       <button type="button" id="btn-lose-levels">Level select</button>
     </div>
   </dialog>
 
+  <dialog id="dlg-guide" aria-labelledby="guide-title" aria-describedby="guide-text">
+    <h2 id="guide-title" class="title small"></h2>
+    <p id="guide-text"></p>
+    <div class="menu-buttons">
+      <button type="button" id="btn-guide-continue" class="primary">Continue</button>
+      <button type="button" id="btn-guide-skip">Skip the guide</button>
+    </div>
+  </dialog>
   <dialog id="dlg-prepare" aria-labelledby="prepare-text">
     <p id="prepare-text">Preparing sounds</p>
     <progress id="prepare-bar" max="1" value="0" aria-labelledby="prepare-text"></progress>

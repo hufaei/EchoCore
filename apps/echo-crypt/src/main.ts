@@ -12,8 +12,10 @@ import type { MixContext } from './audio-plan';
 import { captionFor, EMPTY_CAPTIONS, pushCaption, visibleCaptions } from './captions';
 import type { CaptionKind, CaptionQueue } from './captions';
 import { advanceClock, interpolateListener, STEP_SECONDS } from './clock';
-import { CLAP_COOLDOWN_STEPS, THREAT_RANGE_METERS } from './config';
+import { CLAP_COOLDOWN_STEPS, GUIDE_CARD_AFTER_CLAP_SECONDS, GUIDE_NOISE_HINT_AT, THREAT_RANGE_METERS } from './config';
 import { closestPointOnSegment, distance } from './geometry';
+import { CARD_TEXT, guideStep, INITIAL_GUIDE_STATE } from './guide';
+import type { CardId, GuideState } from './guide';
 import { hearingOverlayModel } from './hearing-overlay';
 import { addMouseTurn, EMPTY_LATCH, KEY_BINDINGS, pressKey, releaseAll, releaseKey, resolveKey, takeFrame } from './input';
 import type { InputLatch } from './input';
@@ -30,10 +32,12 @@ import type { SimEvent, SimState } from './sim';
 import { POOLS, RECIPE_LIST } from './synth/recipes';
 import { renderBank } from './synth/render';
 import type { SoundBank } from './synth/render';
-import { threatCues } from './threat';
+import { applySoundSet } from './synth/sets';
+import { threatWaves } from './threat';
+import type { ThreatWave } from './threat';
 import {
   $, announce, buildControls, buildSettings, clearEnding, flashHud, formatTime, loadProgress, loadSettings,
-  playEnding, renderCaptions, renderHud, renderLevelList, saveProgress, showScreen,
+  playEnding, renderCaptions, renderHud, renderLevelList, saveProgress, showScreen, soundSet,
 } from './ui';
 import type { LevelEntry, ScreenId } from './ui';
 import { createVariantPicker, VARIANT_SEED } from './variants';
@@ -65,7 +69,7 @@ const murmurRng = createRng(MURMUR_SEED);
 const nowSeconds = (): number => performance.now() / 1000;
 
 // Render the sound bank while the title shows (R2.3); no AudioContext is created here.
-void renderBank(RECIPE_LIST, (p) => {
+void renderBank(applySoundSet(RECIPE_LIST, soundSet), (p) => {
   bankProgress = p;
   const bar = document.getElementById('prepare-bar') as HTMLProgressElement | null;
   if (bar !== null) bar.value = p;
@@ -139,6 +143,9 @@ const settingsUi = buildSettings(settings, {
     audio.setVolume(v);
     menuSound('uiMove');
   },
+  onGuideRestart: resetGuide,
+  // The leave-page prompt would otherwise ask before a development reload.
+  onReload: () => window.removeEventListener('beforeunload', onBeforeUnload),
 });
 buildControls();
 
@@ -276,13 +283,46 @@ interface Session {
   captions: CaptionQueue;
   overlay: boolean;
   doorHintUntil: number;
+  /** Play time of this attempt; frozen while a card or the pause menu is open. */
   playSeconds: number;
-  clapped: boolean;
+  /** `playSeconds` at the first clap of this attempt, or `null` before it. */
+  firstClapAt: number | null;
   movedMeters: number;
   pointerWasLocked: boolean;
+  /** The guide card that is open, or `null`. A card also sets `paused`. */
+  card: CardId | null;
+  /** Cards the guide has returned that wait to open: for a clap reveal to fade, or for the pause menu to close. */
+  waitingCards: CardId[];
+  /** Clock time (seconds) of the last clap, or `null`. */
+  lastClapAt: number | null;
+  /** `playSeconds` when the noise meter first reached `GUIDE_NOISE_HINT_AT` this attempt, or `null` before it. */
+  noiseRaisedAt: number | null;
+  /** `playSeconds` when the first sound wave of a wraith was drawn this attempt, or `null` before it. */
+  waveSeenAt: number | null;
+  /** The light guide hints last shown, so each is announced once when its text changes. */
+  hint: string;
+  noiseHint: string;
+  /** True when the open card appeared in a frame that announced a hint; the modal made the live region inert. */
+  hintMissed: boolean;
 }
 
+/** The guide cards already shown. Lives for one page load, so a retry does not repeat a card (R20.5). */
+let guideState: GuideState = INITIAL_GUIDE_STATE;
+
 let session: Session | null = null;
+
+/** Checking "First-time guide" again starts the guide over: every card can show again (R20.5). */
+function resetGuide(): void {
+  guideState = INITIAL_GUIDE_STATE;
+  if (session !== null) session.waitingCards = [];
+}
+
+/** Forgets the cards that never opened (the attempt ended or was left), so a retry can still show them. */
+function dropWaitingCards(s: Session): void {
+  const dropped = new Set(s.waitingCards);
+  guideState = { ...guideState, shown: new Set([...guideState.shown].filter((id) => !dropped.has(id))) };
+  s.waitingCards = [];
+}
 let view: GameView | null = null;
 let frameId: number | null = null;
 
@@ -308,7 +348,8 @@ function startLevel(index: number): void {
     index, level, attempt, prev: state, state, acc: 0, alpha: 0, latch: EMPTY_LATCH, paused: false, ended: false,
     started: false, lastFrame: now, levelStart: now, doorOpeningSince: null, markers: [], door: null, doorFlash: null,
     doorOpening: null, keyGlint: null, scrapes: [], murmurs: new Map(), captions: EMPTY_CAPTIONS, overlay: false,
-    doorHintUntil: 0, playSeconds: 0, clapped: false, movedMeters: 0, pointerWasLocked: false,
+    doorHintUntil: 0, playSeconds: 0, firstClapAt: null, movedMeters: 0, pointerWasLocked: false, card: null,
+    waitingCards: [], lastClapAt: null, noiseRaisedAt: null, waveSeenAt: null, hint: '', noiseHint: '', hintMissed: false,
   };
   clearEnding();
   // The level card, with the toll; any key skips it (R16.5).
@@ -355,6 +396,7 @@ function leaveLevel(): void {
   if (document.pointerLockElement !== null) document.exitPointerLock();
   view?.dispose();
   view = null;
+  if (session !== null) dropWaitingCards(session);
   session = null;
 }
 
@@ -397,7 +439,8 @@ function dispatch(s: Session, events: readonly SimEvent[], huntingBefore: boolea
         const reveal = planClapReveal(s.state.scene, s.level, ev, s.state.player.hasKey, now);
         s.markers = [...reveal.markers];
         s.door = reveal.door;
-        s.clapped = true;
+        s.firstClapAt ??= s.playSeconds;
+        s.lastClapAt = now;
         break;
       }
       case 'clapDenied':
@@ -467,6 +510,7 @@ function dispatch(s: Session, events: readonly SimEvent[], huntingBefore: boolea
 
 function endLevel(s: Session, ev: Extract<SimEvent, { kind: 'won' | 'lost' }>, now: number): void {
   s.ended = true;
+  dropWaitingCards(s);
   audio.releaseAll(now);
   window.removeEventListener('beforeunload', onBeforeUnload);
   if (document.pointerLockElement !== null) document.exitPointerLock();
@@ -475,10 +519,12 @@ function endLevel(s: Session, ev: Extract<SimEvent, { kind: 'won' | 'lost' }>, n
     cleared = markCleared(cleared, s.level.id);
     saveProgress(cleared);
     announce('Level cleared');
+    if (s.index === 0) settingsUi.setGuideDone(true);
     $('win-detail').textContent = `${s.level.name} · ${formatTime(ev.seconds)}`;
     $('btn-next').hidden = !playableIndex(s.index + 1);
   } else {
     announce('Caught');
+    $('lose-tip').hidden = settings.guideDone;
   }
   // The screen follows once the ending sound has started.
   setTimeout(() => {
@@ -496,6 +542,7 @@ function frame(t: number): void {
   const now = t / 1000;
   const frameSeconds = now - s.lastFrame;
   s.lastFrame = now;
+  let keyTakenNow = false;
 
   if (!s.paused && !s.ended) {
     const clock = advanceClock(s.acc, frameSeconds);
@@ -508,6 +555,7 @@ function frame(t: number): void {
       s.prev = s.state;
       s.state = result.state;
       s.movedMeters += distance(s.prev.player.position, s.state.player.position);
+      keyTakenNow ||= result.events.some((ev) => ev.kind === 'key');
       dispatch(s, result.events, huntingBefore, now);
     }
     s.alpha = s.ended ? 1 : clock.alpha;
@@ -521,6 +569,8 @@ function frame(t: number): void {
   view.sonar.setView(listener);
   const wraiths = wraithsAt(s);
   const mix = mixNow();
+  let threatCueVisible = false;
+  let waves: readonly ThreatWave[] = [];
 
   if (!s.ended) {
     audio.syncLoops(planLoops({
@@ -537,27 +587,56 @@ function frame(t: number): void {
         caption(s, 'wraith', listener, w.position, now, w.id);
       }
     }
-    view.sonar.setDirectionCues(threatCues(listener, wraiths));
+    // The wraiths' sound waves are drawn on the overlay canvas, where the glyph can scale with the pixel ratio.
+    waves = threatWaves(listener, wraiths);
+    // A wraith at exactly 10 m has no closeness and draws nothing, so it must not start the wave hint.
+    threatCueVisible = waves.length > 0;
   } else {
     audio.syncLoops([], now);
-    view.sonar.setDirectionCues([]);
   }
 
   view.draw({
     listener, now, markers: s.markers, door: s.door, doorFlash: s.doorFlash, doorOpening: s.doorOpening,
-    keyGlint: s.keyGlint, scrapes: s.scrapes, hearing: s.overlay ? hearingOverlayModel(s.state) : null,
+    keyGlint: s.keyGlint, scrapes: s.scrapes, threats: waves, hearing: s.overlay ? hearingOverlayModel(s.state) : null,
   });
 
   const p = s.state.player;
-  let hint = '';
-  if (s.index === 0 && !s.ended) {
-    if (!s.clapped && s.playSeconds > 2) hint = 'Space to clap';
-    else if (s.clapped && s.movedMeters < 3) hint = 'W A S D to move, Q and E or the mouse to turn';
+  // The guide (R20) only looks while the game runs, so a card or the pause menu never opens a second card.
+  // A pause keeps the last hint on screen.
+  if (!s.paused) {
+    if (s.noiseRaisedAt === null && p.noise >= GUIDE_NOISE_HINT_AT) s.noiseRaisedAt = s.playSeconds;
+    if (s.waveSeenAt === null && threatCueVisible) s.waveSeenAt = s.playSeconds;
+    const g = guideStep(guideState, {
+      done: settings.guideDone, levelIndex: s.index, outcome: s.state.outcome, playSeconds: s.playSeconds,
+      movedMeters: s.movedMeters, clapped: s.firstClapAt !== null,
+      noiseRaisedSeconds: s.noiseRaisedAt === null ? null : s.playSeconds - s.noiseRaisedAt,
+      waveSeenSeconds: s.waveSeenAt === null ? null : s.playSeconds - s.waveSeenAt,
+      keyTakenNow,
+    });
+    guideState = g.state;
+    // The HUD is aria-hidden, so a light hint is also announced, once, when its text changes.
+    const announcedHint = g.hint !== '' && g.hint !== s.hint;
+    const announcedNoise = g.noiseHint !== '' && g.noiseHint !== s.noiseHint;
+    if (announcedHint) announce(g.hint);
+    if (announcedNoise) announce(g.noiseHint);
+    const announced = announcedHint || announcedNoise;
+    s.hint = g.hint;
+    s.noiseHint = g.noiseHint;
+    // `guideStep` has already counted a card as shown, so it waits here instead of being asked again, and a
+    // one-frame trigger is never lost. No card opens while a clap reveal is still showing (R20.4).
+    if (g.card !== null) s.waitingCards.push(g.card);
+    const revealShowing = s.lastClapAt !== null && now - s.lastClapAt < GUIDE_CARD_AFTER_CLAP_SECONDS;
+    const next = s.waitingCards[0];
+    if (next !== undefined && !revealShowing && !settings.guideDone) {
+      s.waitingCards.shift();
+      s.hintMissed = announced;
+      openCard(s, next);
+    }
   }
   const doorText = s.state.door.state === 'opening' ? 'Door opening' : now < s.doorHintUntil ? 'Needs the key' : '';
   renderHud({
     noise: p.noise, stones: p.stones, hasKey: p.hasKey, clapReady: 1 - p.clapCooldownSteps / CLAP_COOLDOWN_STEPS,
-    overlay: s.overlay, hint, door: doorText,
+    overlay: s.overlay, hint: s.hint, noiseHint: s.noiseHint, door: doorText,
   });
   renderCaptions(visibleCaptions(s.captions, now));
 }
@@ -569,7 +648,8 @@ const pauseDialog = $<HTMLDialogElement>('dlg-pause');
 
 function pause(): void {
   const s = session;
-  if (s === null || !s.started || s.paused || s.ended) return;
+  // Every pause trigger ends here; while a guide card is open the game is already stopped (R20.9).
+  if (s === null || !s.started || s.paused || s.ended || s.card !== null) return;
   s.paused = true;
   s.pointerWasLocked = document.pointerLockElement === sonarCanvas;
   s.latch = releaseAll();
@@ -601,6 +681,56 @@ function requestLock(): void {
     // Pointer lock refused or unavailable: Q and E still turn.
   }
 }
+
+const guideDialog = $<HTMLDialogElement>('dlg-guide');
+/** Clock time (seconds) when the open card appeared. */
+let cardOpenedAt = 0;
+/** A key held from play (the clap's Space) must not dismiss a card the moment it opens: some browsers click the focused button on its release. */
+const CARD_CLICK_GUARD_SECONDS = 0.3;
+
+/** Freezes the game for a guide card: `pause()` without the pause menu (R20.4). */
+function openCard(s: Session, id: CardId): void {
+  // `paused` and `card` come first so the pointerlockchange from the exit below does not open the pause menu.
+  s.paused = true;
+  s.card = id;
+  s.pointerWasLocked = document.pointerLockElement === sonarCanvas;
+  s.latch = releaseAll();
+  audio.startSnapshot('pause', nowSeconds());
+  if (document.pointerLockElement !== null) document.exitPointerLock();
+  $('guide-title').textContent = CARD_TEXT[id].title;
+  $('guide-text').textContent = CARD_TEXT[id].body;
+  cardOpenedAt = nowSeconds();
+  guideDialog.showModal();
+  $('btn-guide-continue').focus();
+}
+
+/** Closes the open card and resumes like the pause menu does; `skip` also ends the guide (R20.7). */
+function closeCard(skip: boolean): void {
+  const s = session;
+  if (s === null || s.card === null) return;
+  s.card = null;
+  // The live region is inert while a modal is open, so a hint announced in the frame the card opened was
+  // never read: the next frame announces the hint that is still showing. Any other hint was read already.
+  if (s.hintMissed) {
+    s.hint = '';
+    s.noiseHint = '';
+    s.hintMissed = false;
+  }
+  if (skip) settingsUi.setGuideDone(true);
+  guideDialog.close();
+  resume();
+}
+
+const cardButton = (skip: boolean) => (): void => {
+  if (nowSeconds() - cardOpenedAt >= CARD_CLICK_GUARD_SECONDS) closeCard(skip);
+};
+$('btn-guide-continue').addEventListener('click', cardButton(false));
+$('btn-guide-skip').addEventListener('click', cardButton(true));
+// Escape continues and, because `cancel` is handled here, never reaches the pause menu (R20.8).
+guideDialog.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  closeCard(false);
+});
 
 pauseDialog.addEventListener('cancel', (e) => {
   e.preventDefault();

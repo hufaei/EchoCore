@@ -3,6 +3,7 @@ import type { BusId } from '../src/mixer';
 import { D_MINOR_HZ, KEY_EXCEPTIONS_HZ } from '../src/scale';
 import { RECIPE_LIST, RECIPES } from '../src/synth/recipes';
 import type { Layer, Recipe } from '../src/synth/recipes';
+import { applySoundSet, SOUND_SET_IDS } from '../src/synth/sets';
 
 const FLOORS = ['stone', 'bone', 'water'] as const;
 const MOODS = ['patrol', 'investigate', 'hunt'] as const;
@@ -71,40 +72,59 @@ function layerEnd(layer: Layer): number {
   }
 }
 
+/** Every number inside `value`, with the name of the field that holds it (the nearest named one for arrays). */
+function numbers(value: unknown, field = ''): [string, number][] {
+  if (typeof value === 'number') return [[field, value]];
+  if (Array.isArray(value)) return value.flatMap((v) => numbers(v, field));
+  if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => numbers(v, k));
+  return [];
+}
+
 const isWhole = (cycles: number): boolean => Math.abs(cycles - Math.round(cycles)) <= 1e-6;
 
-describe('RECIPES', () => {
+/** The shipped recipes, then every other sound set applied to them (crypt is the identity, see sound-sets.test.ts): each set must keep every rule (R21.4). */
+const CASES: readonly (readonly [string, readonly Recipe[], Readonly<Record<string, Recipe>>])[] = [
+  ['shipped recipes', RECIPE_LIST, RECIPES],
+  ...SOUND_SET_IDS.filter((id) => id !== 'crypt').map((id) => {
+    const set = applySoundSet(RECIPE_LIST, id);
+    return [`sound set ${id}`, set, Object.fromEntries(set.map((r) => [r.id, r]))] as const;
+  }),
+];
+
+describe.each(CASES)('recipes: %s', (_name, list, byId) => {
   it('has a recipe for every sound of the design table, with its bus, variant count, and loop flag', () => {
-    expect(RECIPE_LIST.map((r) => r.id).sort()).toEqual(SOUND_TABLE.map(([id]) => id).sort());
+    expect(list.map((r) => r.id).sort()).toEqual(SOUND_TABLE.map(([id]) => id).sort());
     for (const [id, bus, variants, loop] of SOUND_TABLE) {
-      const r = RECIPES[id]!;
+      const r = byId[id]!;
       expect({ id, bus: r.bus, variants: r.variants, loop: r.loop }).toEqual({ id, bus, variants, loop });
     }
   });
 
   // The example-test row says "at most 0.8"; the design's hearing-safety note (R14.2) says "levels at most 0.6".
   it('keeps every level within the hearing-safety bound of 0.6', () => {
-    for (const r of RECIPE_LIST) {
+    for (const r of list) {
       expect(r.level, r.id).toBeGreaterThan(0);
       expect(r.level, r.id).toBeLessThanOrEqual(0.6);
     }
   });
 
-  it('gives every layer an attack of at least 2 ms, and every death sting layer at least 30 ms', () => {
-    for (const r of RECIPE_LIST) {
-      for (const layer of r.layers) expect(layer.attackSeconds, r.id).toBeGreaterThanOrEqual(0.002);
+  it('gives every layer an attack of at least 2 ms, and every layer of both death stings at least 30 ms', () => {
+    // The floor below must reach both stings, or this test would check nothing for them.
+    expect(list.filter((r) => r.id.startsWith('deathSting'))).toHaveLength(2);
+    for (const r of list) {
+      const floor = r.id.startsWith('deathSting') ? 0.03 : 0.002;
+      for (const layer of r.layers) expect(layer.attackSeconds, r.id).toBeGreaterThanOrEqual(floor);
     }
-    for (const layer of RECIPES.deathSting!.layers) expect(layer.attackSeconds).toBeGreaterThanOrEqual(0.03);
   });
 
   it('ends every one-shot layer inside its buffer, so it can decay to silence', () => {
-    for (const r of RECIPE_LIST.filter((x) => !x.loop)) {
+    for (const r of list.filter((x) => !x.loop)) {
       for (const layer of r.layers) expect(layerEnd(layer), r.id).toBeLessThanOrEqual(r.seconds + 1e-9);
     }
   });
 
   it('keeps pitched sounds in D minor, except the named exceptions, with the pitched and unpitched offsets', () => {
-    for (const r of RECIPE_LIST) {
+    for (const r of list) {
       const allowed = [...KEY_HZ, ...(EXCEPTIONS[r.id] ?? [])];
       const hz = r.layers.flatMap(fundamentals);
       if (PITCHED.has(r.id)) {
@@ -117,7 +137,7 @@ describe('RECIPES', () => {
   });
 
   it('holds whole cycles in every loop', () => {
-    const loops: Recipe[] = RECIPE_LIST.filter((r) => r.loop);
+    const loops: Recipe[] = list.filter((r) => r.loop);
     expect(loops.length).toBeGreaterThan(0);
     for (const r of loops) {
       for (const layer of r.layers) {
@@ -125,6 +145,16 @@ describe('RECIPES', () => {
           ? [layer.hz, ...(layer.vibrato === undefined ? [] : [layer.vibrato.hz])]
           : layer.kind === 'noise' && layer.am !== undefined ? [layer.am.hz] : [];
         for (const hz of rates) expect(isWhole(hz * r.seconds), `${r.id}: ${hz} Hz over ${r.seconds} s`).toBe(true);
+      }
+    }
+  });
+
+  // A NaN, or a time or frequency that is not positive, would break the offline render of the sound bank.
+  it('has only finite numbers, and positive durations, decay constants, and frequencies', () => {
+    for (const r of list) {
+      for (const [field, value] of numbers(r)) {
+        expect(Number.isFinite(value), `${r.id}.${field} = ${value}`).toBe(true);
+        if (/(duration|decay)Seconds$|hz$/i.test(field)) expect(value, `${r.id}.${field}`).toBeGreaterThan(0);
       }
     }
   });
