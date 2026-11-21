@@ -11,6 +11,8 @@ The app has two layers, like the core:
 
 Geometry comes from the core (`probe`, `wallsBetween`, `slideMove`, `relativeBearing`, `spatialize`). The mapping to sound is stylized and tunable (ADR-0001); the app picks its own tunings through `createTuning`.
 
+SonarSight has one job: help someone get to know a building before a visit. It does this in three steps, and the screen, the keys, and the help follow them. **Learn**: hear each place once, from where you stand, and turn to face it (see "Study"). **Walk**: move, ping, sweep, and hear beacons through walls. **Test**: a pointing practice that asks you to face a place from memory and tells you how far off you were (see "Practice"). Learn and Test have no counterpart in EchoCrypt; the decision and the alternatives are in ADR-0006.
+
 ## Architecture
 
 ```mermaid
@@ -24,6 +26,12 @@ graph TD
   main --> sonar[sonar-plan.ts]
   main --> beacons[beacons.ts]
   main --> where[where-am-i.ts]
+  main --> study[study.ts]
+  main --> practice[practice.ts]
+  study --> where
+  study --> beacons
+  practice --> study
+  practice --> where
   main --> ann[announcer.ts]
   main --> imp[import.ts]
   imp --> building[building.ts]
@@ -63,8 +71,10 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `motion.ts` | pure | `Explorer`, `createExplorer`, `headingOf`, `listenerOf`, `step`, `turn` |
 | `keymap.ts` | pure | `Command`, `KeyInput`, `KeyContext`, `KEY_BINDINGS`, `resolveKey`, `acceptRepeat` |
 | `words.ts` | pure | `describeBearing`, `formatDistance`, `compassName`, `compassDegrees`, `formatHeading`, `formatPosition`, `occlusionWords` |
-| `where-am-i.ts` | pure | `nearestLandmarks`, `whereAmI` |
+| `where-am-i.ts` | pure | `nearestLandmarks`, `landmarkWords`, `landmarkPhrase`, `whereAmI` |
 | `announcer.ts` | pure | `ThrottleState`, `createThrottle`, `submit`, `tick` |
+| `study.ts` | pure | `compassAngle`, `placesClockwise`, `stepCursor`, `faceSteps`, `landmarkSound`, `placeRows` |
+| `practice.ts` | pure | `startPractice`, `currentTarget`, `isFinished`, `answerPractice`, `practiceScore`, `startText`, `answerText` |
 | `rng.ts` | pure | `createRng` (mulberry32), `hashSeed` |
 | `variants.ts` | pure | `VariantPicker`, `createVariantPicker` |
 | `scale.ts` | pure | `SCALE_SEMITONES`, `quantizeToScale` |
@@ -73,7 +83,7 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `sonar-plan.ts` | pure | `planPing`, `planSweep`, `clockwiseOffset`, `Reveal`, `PingPlan`, `SweepPlan`, `SweepSector` |
 | `beacons.ts` | pure | `selectBeacons`, `BeaconDriver`, `createBeaconDriver`, `updateBeacons`, `forgetBeacon`, `beaconCue`, `loopId` |
 | `settings.ts` | pure | `VOLUME_KEY`, `parseStoredVolume`, `stepVolume` |
-| `help.ts` | pure | `helpModel` (key rows and audio mapping text, from `KEY_BINDINGS`) |
+| `help.ts` | pure | `helpModel` (key rows and audio mapping text, from `KEY_BINDINGS`), `stageModel` (the stage strip, from the same table) |
 | `synth/recipes.ts` | pure | `SoundId`, `SOUNDS` (variants, pitch offset, bus, level), `recipeFor(sound, variant)` (parameters of every sound as data) |
 | `synth/render.ts` | adapter | Renders recipes with `OfflineAudioContext` into a sound bank of `AudioBuffer`s |
 | `audio.ts` | adapter | Owns the `AudioEngine`; plays `SoundRequest`s; applies beacon actions; volume |
@@ -560,6 +570,73 @@ Expected results at the sample starts (example tests):
 - Clinic lobby: `Facing North, 0 degrees. Wall ahead, 4 meters. Waiting area, 4 meters, behind left. Restrooms, 7 meters, ahead left, through a wall. Main entrance, 11 meters, behind right.`
 - Subway concourse: `Facing East, 90 degrees. Wall ahead, 19 meters. Ticket machines, 9 meters, left. Help point, 9 meters, right. Exit A, 11 meters, behind left.`
 
+## Study: browsing and facing places
+
+Learn is the first of the three steps. From where the user stands, `.` plays the next place clockwise and `,` the previous one, each from its true direction, and `F` turns to face the chosen place. Nothing here moves the listener, and every rule is pure so it can be tested in Node.
+
+Constants (in `config.ts`): `AT_PLACE_METERS = 0.01`, `PIN_HOLD_SECONDS = 1.5`, `PIN_FADE_SECONDS = 0.5` (0.25 under reduced motion), `PIN_CUE_SECONDS = 2.0`, `PIN_CUE_STRENGTH = 0.9`.
+
+```ts
+// study.ts (pure)
+function compassAngle(from: Vec2, to: Vec2): number;      // radians in [0, 2 * PI): 0 north, PI / 2 east, clockwise
+function placesClockwise(building: Building, position: Vec2): readonly Landmark[];
+function stepCursor(building: Building, listener: Listener, cursor: string | null, direction: 1 | -1): Landmark | null;
+function faceSteps(listener: Listener, point: Vec2): number;   // integer in [-12, 12]
+function landmarkSound(building: Building, listener: Listener, landmark: Landmark, picker: VariantPicker): SoundRequest;
+type KindLabel = 'EXIT' | 'ESCALATOR' | 'HAZARD' | 'PLACE';
+interface PlaceRow { readonly landmark: Landmark; readonly kindLabel: KindLabel; readonly words: string; readonly current: boolean }
+function placeRows(building: Building, listener: Listener, cursor: string | null): readonly PlaceRow[];
+```
+
+- `compassAngle(from, to)`: `a = Math.atan2(to.y - from.y, to.x - from.x) + PI / 2`, mapped into `[0, 2 * PI)` (add `2 * PI` while negative; a result that equals `2 * PI` becomes `0`). North is `0` and the angle grows clockwise, as on a compass (`y` grows south). It depends on the two positions only, never on the heading.
+- `placesClockwise` sorts every landmark by `compassAngle(position, landmark.position)`, then by distance, then by `index`.
+- `stepCursor`: `cursor` is an `emitterId`. When `cursor` is `null` or not in the building: for `direction` `1`, the landmark with the smallest `clockwiseOffset(relativeBearing(listener, landmark.position))`, and for `-1` the one with the largest (the first counterclockwise from the front); ties by distance, then `index`. With a cursor: its neighbor in `placesClockwise`, `+1` or `-1`, wrapping around. `null` when the building has no landmarks. The cycle depends on the position only, so turning in place never changes what `.` and `,` visit (Property 10).
+- `faceSteps(listener, point)`: `0` when the distance is below `AT_PLACE_METERS`; otherwise `Math.round(relativeBearing(listener, point) / TURN_STEP_RADIANS)`, an integer in `[-12, 12]` (with `-0` turned into `0`). Applied with `turn(explorer, steps)`, the remaining bearing is at most `PI / 24` (7.5 degrees), so `describeBearing` says `ahead` (Property 9).
+- `landmarkSound`: `directSound(listener, landmark.position, wallsBetween(scene, listener.position, landmark.position), sound, BEACON_TUNING, picker, transpose)`, with `sound = 'landmark'` and `transpose = 1` for a silent landmark, and `sound = 'beaconEnter'` and `transpose = beaconTranspose(kind)` for a beacon. The place sounds like its beacon and is muffled through walls like one.
+- `placeRows`: `placesClockwise(building, listener.position)` as rows. `kindLabel` is `PLACE` for a silent landmark. `words` is `landmarkWords` (below). `current` is true for the landmark whose `emitterId` equals `cursor`.
+
+`where-am-i.ts` exports two more functions: `landmarkWords(building, listener, landmark)`, the text after the name (`<formatDistance(d)>, <describeBearing(b)>`, plus `, <occlusionWords(w)>` when walls lie between), and `landmarkPhrase(building, listener, landmark)` = `<name>, <landmarkWords>`. `whereAmI` is built from `landmarkPhrase`, and its output does not change (the example texts above still hold).
+
+Adapter behavior. The app keeps `cursor: string | null` (an `emitterId`), cleared by every building load and every practice start.
+
+1. `.` or `,` (command `place`): during a practice, refused (see "Practice"). Otherwise `landmark = stepCursor(...)`. When it is `null`, announce `No places in this building.` Otherwise set the cursor; play `landmarkSound`; announce `<landmarkPhrase>.`; rewrite the places list; and start a pin on the landmark (below).
+2. `F` (command `face`): during a practice, refused. Without a cursor, announce `Choose a place first: period for the next, comma for the previous.` When `faceSteps` is `0` because the listener stands on the place, announce `You are at <name>.` Otherwise apply `turn(explorer, steps)` through the same routine as every accepted turn (it cancels a sweep, R8.3) and announce `Facing <name>, <formatHeading(heading)>.` in place of the plain turn announcement.
+3. A pin starts by calling the overlay's `reveal(landmarkIndex, now, 0)` (so the marker lights at once and stays as a remembered marker) and by recording `{ landmarkIndex, startSeconds }` for the pin ring, the name chip, and the pin cue (see "Visual design").
+
+## Practice: the pointing test
+
+Test is the third step. The app names a place, the user turns to face it from memory, presses Enter, and hears how far off the answer was. It is the in-app form of the success criterion in the product brief (point to the main entrance within 45 degrees). There is no timer, no failure state, no hint, and nothing is stored.
+
+Constants: `PRACTICE_ROUNDS = 5`, `PRACTICE_PASS_RADIANS = PI / 4`, `PRACTICE_MIN_DISTANCE_METERS = 1`.
+
+```ts
+// practice.ts (pure)
+interface Answer { readonly landmarkIndex: number; readonly errorRadians: number; readonly correct: boolean }
+interface Practice { readonly targets: readonly number[]; readonly answers: readonly Answer[] }
+function startPractice(building: Building, listener: Listener, seed: number): Practice | null;
+function currentTarget(practice: Practice): number | null;
+function isFinished(practice: Practice): boolean;
+function answerPractice(practice: Practice, building: Building, listener: Listener): { readonly practice: Practice; readonly answer: Answer };
+function practiceScore(practice: Practice): { readonly correct: number; readonly total: number };
+function startText(practice: Practice, building: Building): string;
+function answerText(result: { readonly practice: Practice; readonly answer: Answer }, building: Building, listener: Listener): string;
+```
+
+- `startPractice`: the eligible landmarks are those at least 1 m from `listener.position`. With fewer than 2, `null`. Otherwise the targets are the eligible landmark indexes in a Fisher-Yates shuffle driven by `createRng(seed)` (the app's `rng.ts`), cut to `min(5, eligible)`. The adapter passes a fresh seed (`Math.random() * 2 ** 32 >>> 0`) so every practice differs; tests pass fixed seeds.
+- `currentTarget`: `targets[answers.length]`, or `null` when finished. `isFinished`: `answers.length === targets.length`.
+- `answerPractice`: `errorRadians = |relativeBearing(listener, landmark.position)|`, in `[0, PI]`; `correct = errorRadians <= PRACTICE_PASS_RADIANS`; the answer is appended. It throws `RangeError` when the practice is finished. The position does not change during a practice (steps are off), so only the heading differs between questions.
+- Texts (using `plural`, `formatDistance`, and `landmarkPhrase`):
+  - `startText`: `Practice started. <n> questions. Turn with the arrow keys and press Enter to answer. Press P to stop. Question 1 of <n>: face the <name>.`
+  - `answerText` joins, with single spaces: the verdict, `<landmarkPhrase>.` (read at the listener's current heading, so the direction words say where the place really is), and either the next question `Question <k> of <n>: face the <name>.` or the finish text. Verdict: `Spot on.` when `Math.round(degrees) === 0`, `Correct, off by <d>.` when correct, `Off by <d>.` otherwise, with `<d>` = `plural(Math.round(errorRadians * 180 / PI), 'degree')`. Finish text: `Practice finished. <c> of <n> within 45 degrees.`, then ` Missed: <names>.` (comma separated, in question order) when any answer was wrong, then ` Press P to practice again.`
+
+Adapter behavior. The app keeps `practice: Practice | null` (a practice in progress) and `lastResult: Practice | null` (the last finished one, shown until the next practice or building load).
+
+1. `P` (command `practice`), no practice running: `startPractice`. With `null`, announce `Practice needs at least 2 places that are 1 meter or more away.` Otherwise cancel a sweep like a move, clear the cursor, clear `lastResult`, remember `beaconsOn` and set it off (the next frame releases the beacon loops with their usual exit sounds, the same as pressing M), hide the Places card and show the Practice card, hide every marker and name on the overlay (pins still draw), mark the Test stage active, and announce `startText`. No sound plays for the target.
+2. `P` during a practice: stop it. Restore `beaconsOn`, show the Places card again, announce `Practice stopped.`; `lastResult` stays empty.
+3. Enter during a practice (the `sweep` command; see "Keyboard"): `answerPractice`, play `landmarkSound` for the target (the feedback: the place heard from where it really is), start a pin on it, update the Practice card, and announce `answerText`. When the practice is finished, move it to `lastResult`, end the practice mode as in step 2 (beacons restored, markers visible, Walk keys work), and keep showing the Practice card with the final list until the next practice or building load.
+4. During a practice these commands are refused with the polite announcement `Not available during practice. Press P to stop.` and no other effect: step, ping, where am I, beacons, `place`, `face`. Turns, blackout, volume, help, and close keep working. The announcement throttle collapses repeats.
+5. A building load or import ends a practice silently, clears `lastResult`, and restores the beacons to on, as every load does (R3.4).
+
 ## Announcements
 
 Two visually hidden live regions sit at the end of `<body>`: `<div role="status" aria-live="polite" aria-atomic="true">` and `<div role="alert" aria-live="assertive" aria-atomic="true">`. They are outside the blackout overlay, so blackout never hides them.
@@ -588,7 +665,7 @@ What is announced:
 
 | Event | Priority | Text |
 | --- | --- | --- |
-| Building loaded | polite | `<name> loaded. Facing <heading>. <n> landmarks, <b> beacons. Press W for where am I, or question mark for help.` (with `plural`) |
+| Building loaded | polite | `<name> loaded. Facing <heading>. <n> landmarks, <b> beacons. Press period to hear the places, W for where am I, or question mark for help.` (with `plural`) |
 | Import succeeded | polite | Same, with `<name> loaded from <file>.` as the first sentence |
 | Import failed | assertive | The summary in "Import pipeline" |
 | Audio unavailable | assertive | `Audio could not start in this browser. Visual sonar and announcements still work.` |
@@ -599,6 +676,11 @@ What is announced:
 | B | polite | `Blackout on. Sound and keys still work. Press B to turn it off.` or `Blackout off.` |
 | M | polite | `Beacons on.` or `Beacons off.` |
 | `-`, `=`, `+` | polite | `Volume <n> percent.` |
+| `.` or `,` | polite | `<name>, <distance>, <direction>[, through walls].` or `No places in this building.` |
+| F | polite | `Facing <name>, <heading>.`, `You are at <name>.`, or the choose-a-place hint |
+| P | polite | The `startText`, `Practice stopped.`, or the not-enough-places text |
+| Enter during a practice | polite | The `answerText` |
+| A refused key during a practice | polite | `Not available during practice. Press P to stop.` |
 
 Accepted steps, pings, and sweep sectors are not announced (R11.7).
 
@@ -610,7 +692,8 @@ type Command =
   | { readonly type: 'turn'; readonly steps: -6 | -1 | 1 | 6 }
   | { readonly type: 'ping' } | { readonly type: 'sweep' } | { readonly type: 'whereAmI' }
   | { readonly type: 'blackout' } | { readonly type: 'beacons' } | { readonly type: 'help' }
-  | { readonly type: 'volume'; readonly delta: -0.1 | 0.1 } | { readonly type: 'close' };
+  | { readonly type: 'volume'; readonly delta: -0.1 | 0.1 } | { readonly type: 'close' }
+  | { readonly type: 'place'; readonly direction: 1 | -1 } | { readonly type: 'face' } | { readonly type: 'practice' };
 interface KeyInput { readonly key: string; readonly shiftKey: boolean; readonly ctrlKey: boolean; readonly altKey: boolean; readonly metaKey: boolean; readonly repeat: boolean }
 type KeyContext = 'explorer' | 'page' | 'dialog';
 function resolveKey(input: KeyInput, context: KeyContext): Command | null;
@@ -618,22 +701,28 @@ function resolveKey(input: KeyInput, context: KeyContext): Command | null;
 
 `KEY_BINDINGS` is the single table that drives both `resolveKey` and the help panel. Each entry holds one command, so the Shift row below is two entries (`Shift + Left arrow`, turn -6, "Turn left 90 degrees"; `Shift + Right arrow`, turn +6, "Turn right 90 degrees"):
 
-| Keys | Scope | Command | Help text |
-| --- | --- | --- | --- |
-| Up arrow | explorer | step forward | Step forward 0.5 meters |
-| Down arrow | explorer | step back | Step back 0.5 meters |
-| Left arrow | explorer | turn -1 | Turn left 15 degrees |
-| Right arrow | explorer | turn +1 | Turn right 15 degrees |
-| Shift + Left or Right arrow | explorer | turn -6 or +6 | Turn 90 degrees |
-| Space | explorer | ping | Ping the space ahead |
-| Enter | explorer | sweep | Sweep all around, clockwise from the front |
-| W | global | whereAmI | Where am I: facing, wall ahead, nearest landmarks |
-| B | global | blackout | Blackout on or off |
-| M | global | beacons | Beacons on or off |
-| ? | global | help | Open this help |
-| Minus | global | volume -0.1 | Volume down |
-| Equals or Plus | global | volume +0.1 | Volume up |
-| Escape | global | close | Close the help or the import problems panel |
+| Keys | Scope | Command | Stage | Cap, short label | Help text |
+| --- | --- | --- | --- | --- | --- |
+| Up arrow | explorer | step forward | walk | `鈫慲, step | Step forward 0.5 meters |
+| Down arrow | explorer | step back | walk | `鈫揱, step | Step back 0.5 meters |
+| Left arrow | explorer | turn -1 | walk | `鈫恅, turn | Turn left 15 degrees |
+| Right arrow | explorer | turn +1 | walk | `鈫抈, turn | Turn right 15 degrees |
+| Shift + Left or Right arrow | explorer | turn -6 or +6 | none | | Turn 90 degrees |
+| Space | explorer | ping | walk | `Space`, ping | Ping the space ahead. Not available during practice |
+| Enter | explorer | sweep | walk | `Enter`, sweep | Sweep all around, clockwise from the front. During practice: submit your answer |
+| W | global | whereAmI | walk | `W`, where am I | Where am I: facing, wall ahead, nearest landmarks |
+| Comma | global | place -1 | learn | `,`, previous place | Hear the previous place, counterclockwise |
+| Period | global | place +1 | learn | `.`, next place | Hear the next place, clockwise |
+| F | global | face | learn | `F`, face it | Turn to face the chosen place |
+| P | global | practice | test | `P`, practice | Start or stop the pointing practice |
+| B | global | blackout | anytime | `B`, blackout | Blackout on or off |
+| M | global | beacons | anytime | `M`, beacons | Beacons on or off |
+| ? | global | help | anytime | `?`, help | Open this help |
+| Minus | global | volume -0.1 | none | | Volume down |
+| Equals or Plus | global | volume +0.1 | none | | Volume up |
+| Escape | global | close | none | | Close the help or the import problems panel |
+
+Each entry also carries `stage` (`learn`, `walk`, `test`, `anytime`, or `null`), a short key `cap`, and a `short` label, which `stageModel()` uses for the stage strip. In the strip, adjacent rows with the same `short` merge into one entry (`鈫?鈫?step`).
 
 Rules:
 
@@ -641,53 +730,66 @@ Rules:
 - Any key with `ctrlKey`, `altKey`, or `metaKey` returns `null` (R12.3). Letters match case-insensitively (`w` or `W`). `?` matches `key === '?'`, whatever the layout needs to type it (a layout that types `?` with AltGr reports Ctrl and Alt, so it falls under the modifier rule; the Help button covers it). Space is `key === ' '`. Shift matters only for Left and Right: Shift with Up or Down steps like Up or Down, and Shift with any other bound key gives that key's command.
 - Auto-repeat (`repeat: true`) resolves only for the arrows; the adapter then applies `acceptRepeat` with the step or turn interval. Every other key ignores repeats.
 - The adapter calls `preventDefault` for every resolved command, so Space and the arrows never scroll the page.
+- `,`, `.`, F, and P resolve like W: in the `explorer` and `page` contexts, letters case-insensitively, `,` and `.` without needing Shift, and with repeats ignored. Brackets were not chosen because many layouts need AltGr for them, which the modifier rule rejects.
+- Whether a command is available in the current mode (for example, no steps during a practice) is the adapter's decision, not `resolveKey`'s. The table and the help are the same in every mode.
 - Tab and Shift+Tab are never handled; the browser moves focus. The help table adds one row for them: "Tab, Shift + Tab: move between controls".
 
 ## Help panel content
 
-A modal `<dialog>` titled "SonarSight help", opened with `showModal()`, with a Close button. Focus moves to the dialog heading (`tabindex="-1"`); Esc or Close closes it and focus returns to the element that opened it. It is generated by `helpModel()`:
+A modal `<dialog>` titled "SonarSight help", opened with `showModal()`, with a Close button. Focus moves to the dialog heading (`tabindex="-1"`); Esc or Close closes it and focus returns to the element that opened it. It is generated by `helpModel()`. The stage strip is generated the same way by `stageModel()`, which returns `{ stages, anytime }`: `stages` holds Learn ("Hear each place once"), Walk ("Move around and listen"), and Test ("Check what you remember"), each with `keys: { cap, short }[]` built from the `KEY_BINDINGS` rows with that stage, and `anytime` holds the caps and short labels of the rows with stage `anytime`. Both read the one table, so the strip, the help, and the key handler cannot drift apart.
+
+Sections of the help:
 
 1. **Keys**: a table built from `KEY_BINDINGS`, plus the Tab row.
 2. **What you hear**:
    - Echoes come from the wall that returned them. A higher note means a closer wall: the top note means within about 3 meters, the lowest about 19 meters or more. Closer walls also sound louder and answer sooner.
    - A sweep plays 16 echoes clockwise, starting straight ahead and ending just left of ahead. Silence in a direction means open space for at least 20 meters.
    - Beacons: exits ring a soft chime, escalators hum low, hazards pulse slowly. A muffled beacon is behind a wall. Sounds behind you are a little duller.
+   - Places: the period key plays the next place from where it really is, and the comma key the previous one. Exits chime, escalators hum, hazards pulse, and other places knock softly. A muffled sound is behind a wall.
    - A soft thud means the step was blocked and you did not move. A light tap means you took a step.
-3. **Tips**: If you are not sure whether a sound is ahead or behind, turn 90 degrees and listen again. Use W to check. Headphones work best.
-4. **About**: SonarSight helps you get to know a building's layout before a visit. It is not a navigation aid. The buildings are fictional.
+3. **Study and practice**: Press period or comma to hear the places one by one, and F to turn and face the one you chose. When you feel ready, press P. The app names a place and plays nothing; turn to face it and press Enter. It tells you how far off you were and plays the place from where it really is. Five questions, no timer. Press P again to stop.
+4. **Tips**: If you are not sure whether a sound is ahead or behind, turn 90 degrees and listen again. Use W to check. Headphones work best.
+5. **About**: SonarSight helps you get to know a building's layout before a visit. It is not a navigation aid. The buildings are fictional.
 
 ## Screen layout and focus order
 
+The screen follows the user's path: choose a building, learn its places, walk it, test yourself. Reference mock: [`ui-mock.html`](ui-mock.html).
+
 ```text
-+--------------------------------------------------------------------------+
-| SonarSight    Clinic lobby                                    [? Help]   |  header
-+-----------------------------------------------------+--------------------+
-|                                                     | Building           |
-|          explorer: sonar canvas + overlay canvas    |   Clinic lobby     |
-|                                                     | Position (m)       |
-|                       ^  listener                   |   4.5, 9.0         |
-|          N                                          | Facing             |
-|                                                     |   North 000°       |
-|                                                     | Beacons            |
-|                                                     |   On               |
-|                                                     | Last               |
-|                                                     |   Waiting area,... |
-|                                                     |--------------------|
-|                                                     | [Clinic lobby]     |
-|                                                     | [Subway concourse] |
-|                                                     | [Import scene file]|
-|                                                     | Volume [=====--] 80|
-|                                                     | (Import problems)  |
-+-----------------------------------------------------+--------------------+
-| Up/Down step  Left/Right turn  Space ping  Enter sweep  W where am I  B blackout  M beacons  ? help |
-+--------------------------------------------------------------------------+
++------------------------------------------------------------------------------+
+| SonarSight  [Clinic lobby][Subway concourse][Import scene file]      [? Help] |  header
++------------------------------------------------------------------------------+
+| 1 Learn               | 2 Walk                                | 3 Test        |  stage strip
+| , . browse  F face    | arrows step/turn  Space  Enter  W     | P practice    |
+| Anytime: B blackout, M beacons, ? help                                       |
++---------------------------------------------+--------------------------------+
+|                                             | [Import problems]  (when shown)|
+|        scope: sonar canvas + overlay        | Clinic lobby                   |
+|                                             | Places, clockwise from north   |
+|                     ^  listener            |  [EXIT]  Main entrance         |
+|        N                                    |          11 meters, behind right|
+|                                             |  [PLACE] Reception desk ...    |
+|                                             |--------------------------------|
+|                                             | You are here                   |
+|                                             |  Position, Facing, Beacons     |
+|                                             | Sound: Volume [=====--] 80     |
++---------------------------------------------+--------------------------------+
+| LAST SAID  Main entrance, 11 meters, behind right.                            |  caption bar
++------------------------------------------------------------------------------+
 ```
 
-- CSS grid: header, main (explorer `1fr`, side panel 300 px, or 260 px below 1100 px viewport width), footer key hints. The layout fits from 900 px wide (R14.9).
-- The explorer is a `<div tabindex="0" role="application" aria-label="Building explorer. Arrow keys move and turn, Space pings, Enter sweeps, W tells where you are. Press question mark for help.">` holding the two stacked canvases (`aria-hidden="true"`). Clicking it focuses it.
-- The side panel is a `<dl>` of Building, Position (m), Facing, Beacons, and Last, in monospace for values; it is not focusable. The sample buttons carry `aria-pressed` for the loaded sample.
-- Focus order (DOM order): Help button, explorer, Clinic lobby, Subway concourse, Import scene file, Volume slider, and, when shown, the Import problems Dismiss button. After Start, focus is on the explorer.
-- The file input is visually hidden and not in the tab order; the Import button calls `input.click()`.
+- CSS grid with four rows: header (auto), stage strip (auto), main (`1fr`, `min-height: 0`), caption bar (auto). Main has two columns: the scope (`minmax(0, 1fr)`) and the panel (340 px, or 300 px below 1100 px viewport width). The layout fits from 900 px wide (R14.9) and shows without scrolling in a 960 x 1080 window; the panel scrolls inside itself when its content is taller than the space.
+- **Header**: the app name, a button group "Building" (`role="group"`) with Clinic lobby and Subway concourse (each `aria-pressed`) and Import scene file, then the Help button.
+- **Stage strip**: `<section aria-label="How to use SonarSight">` with an `<ol>` of three cards (Learn, Walk, Test) and the "Anytime" line. Generated by `ui.ts` from `stageModel()`.
+- **The explorer** is a `<div tabindex="0" role="application" aria-label="Building explorer. Arrow keys move and turn, Space pings, Enter sweeps, W tells where you are. Comma and period browse places, F faces the chosen place, P starts a practice. Press question mark for help.">` holding the two stacked canvases (`aria-hidden="true"`). Clicking it focuses it.
+- **The panel** (an `<aside aria-label="Places and status">`), top to bottom:
+  1. The Import problems `<section>` (hidden unless an import failed), with its Dismiss button.
+  2. The Places card: a heading with the building name (cleaned, at most 60 characters), the line "Places, clockwise from north", and the places `<ol>` (`placeRows`). Hidden while a practice runs. Not focusable and not a live region; its words are rewritten once per accepted step or turn and per building load, not per frame.
+  3. The Practice card (visible while a practice runs and after one finished, until the next practice or building load).
+  4. The "You are here" `<dl>` with Position (m), Facing, and Beacons, values in monospace.
+  5. The Sound card with the labeled Volume slider.
+- **The caption bar** shows the latest announcement (the old "Last" line).
+- Focus order (DOM order): Clinic lobby, Subway concourse, Import scene file, Help, the explorer, then, when shown, the Import problems Dismiss button, and the Volume slider. After Start, focus is on the explorer. The file input is visually hidden and not in the tab order; the Import button calls `input.click()`.
 - The start notice is a modal `<dialog>` opened on load with the Start button focused. Its `cancel` event (Esc) is prevented, so Start is the only way on; Tab still cycles within the dialog and to the browser, so it is not a trap.
 
 ## Blackout
@@ -699,26 +801,43 @@ A modal `<dialog>` titled "SonarSight help", opened with `showModal()`, with a C
 
 ## Visual design
 
-Tokens (`style.css`):
+SonarSight looks like wayfinding signage in a building lobby: a warm light board with dark ink, large friendly sans-serif type, and one dark instrument window, the scope, for the sonar. EchoCrypt is near-black with fog, candle glow, and serif type. SonarSight is bright, flat, and sans-serif, so the two apps read as different products even though the same core renderer draws in both. The sonar color is amber (`#ffd23f`), passed to the core renderer through its `color` option; EchoCrypt passes cyan. Reference mock: [`ui-mock.html`](ui-mock.html) (a static picture of the layout and tokens, not shipped).
 
-| Token | Value | Use | Contrast |
+Tokens (`style.css`; the scope tokens are also constants in `config.ts` for the canvas code):
+
+| Token | Value | Use | Contrast (design targets) |
 | --- | --- | --- | --- |
-| `--bg` | `#0b0d10` | page and explorer background | |
-| `--surface` | `#14181d` | header, side panel, footer, dialogs | |
-| `--text` | `#e6e8eb` | body text | about 15:1 on `--surface` |
-| `--muted` | `#a3acb6` | labels, hints, marker text | about 7.8:1 on `--surface` |
-| `--accent` | `#00e5ff` | sonar pulses, listener, focus ring, bump flash, beacon markers | about 12:1 on `--bg` |
-| `--border` | `#6b7580` | button and slider boundaries | about 3.8:1 on `--surface`, 4.1:1 on `--bg` |
+| `--paper` | `#f3efe6` | page background | |
+| `--card` | `#fffdf8` | header, cards, dialogs | |
+| `--ink` | `#11213a` | text, strong borders, selected buttons, caption bar | 14.1:1 on `--paper`, 15.9:1 on `--card` |
+| `--muted` | `#4a5568` | labels, secondary text | 6.6:1 on `--paper`, 7.4:1 on `--card`, 5.2:1 on `--hi` |
+| `--line` | `#6b7280` | control and key cap borders | 4.2:1 on `--paper`, 4.8:1 on `--card` |
+| `--rule` | `#d8d2c4` | decorative hairlines only | not a control boundary, no ratio required |
+| `--blue` | `#0b4fd6` | focus ring, Help, slider, primary dialog button | 5.9:1 on `--paper`, 6.7:1 on `--card`; white on it 6.8:1 |
+| `--hi` | `#ffd23f` | selected place row, hazard badge, current question | `--ink` on it 11.2:1 |
+| `--green` | `#0a6b3d` | exit badge | white on it 6.6:1 |
+| `--scope` | `#0b1220` | scope background | |
+| `--scope-ink` | `#f3efe6` | scope labels, listener, pins, beacon edge cues | 16.3:1 on `--scope` |
+| `--scope-muted` | `#a9b4c6` | scope names, the N indicator | 8.9:1 on `--scope` |
+| `--pulse` | `#ffd23f` | renderer color, bump flash, beacon dots | 13:1 on `--scope` |
 
-The ratios are design targets; task 5.3 measures them (manual checklist). The accent is the core renderer's default cyan, so the split screen shows the same sonar in both apps; the difference in style comes from the lab panel, the monospace data, and the absence of Halloween imagery.
+The ratios are design targets. Task 9.4 adds a test that computes them from `style.css`, so a later edit cannot silently break R14.7.
 
-- Fonts: `system-ui` for text at 16 px or more; `ui-monospace, "Cascadia Mono", Consolas, monospace` for data values, the footer hints, and canvas labels.
-- Focus: `outline: 2px solid var(--accent); outline-offset: 2px` on every focusable element, including the explorer.
-- Reduced motion is read once at startup, `reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches` (`false` where `matchMedia` is unavailable), and the same value is passed to every renderer the app creates and used for the overlay fade (shared conventions).
-- Sonar canvas: `createSonarRenderer(canvas, { pixelsPerMeter: 24 * dpr, pulseSpeed: PULSE_SPEED, color: '#00e5ff', reducedMotion })`, for the first renderer and for every recreation (building load, device pixel ratio change). The app owns sizing: a `ResizeObserver` sets both canvases' `width` and `height` to `Math.round(clientSize * devicePixelRatio)`; when the device pixel ratio changes, the renderer is disposed and created again with the new `pixelsPerMeter`.
-- Overlay canvas, redrawn each frame (cleared to transparent): revealed landmark markers (beacons as a filled 5 px accent dot with a 1.5 px ring; silent landmarks as a 4 px hollow `--text` circle; the name in 12 px monospace `--muted`, 8 px to the right), the listener as a 12 px accent triangle at the center pointing up, and a 12 px monospace `N` placed 16 px inside the canvas edge toward north (relative bearing `normalizeAngle(-PI / 2 - heading)`). Positions come from `worldToScreen(listener, point, width, height, 24 * dpr)`. A glow uses CSS `filter: drop-shadow` on the overlay canvas.
-- Direction cues (`sonar.setDirectionCues`, every frame): one per playing beacon, `{ bearing: cue.bearing, strength: 0.15 + 0.45 * clamp01(spatialGain / BEACON_TUNING.maxGain), color: '#e6e8eb' }` with `cue` and `spatialGain` from `beaconCue`, so the strength runs from 0.15 to 0.6 (the composed `cue.gain` already carries the level, the bus, and the duck, and would cap the strength near 0.31), and during a bump flash one accent cue at bearing `0` (forward) or `PI` (back) with strength falling linearly from 1 to 0 over 0.4 s.
-- Reduced motion: the renderer omits rings and halves its fade, and the overlay matches the halved fade. Every reveal, marker, edge cue, and bump flash stays, because each one carries information. The app has no decorative motion of its own.
+- **Type.** `system-ui, "Segoe UI", sans-serif` at 17 px, titles at weight 700 to 800. `ui-monospace, "Cascadia Mono", Consolas, monospace` only for numbers, key caps, and canvas labels. No serif and no web font (no network at runtime).
+- **Focus.** `outline: 3px solid var(--blue); outline-offset: 3px` on every focusable element, including the explorer, whose outline sits on the paper outside the scope.
+- **Buttons.** 2 px `--ink` border, 8 px radius. The loaded building's button is filled `--ink` with white text (`aria-pressed="true"`), so the state shows by lightness and not by hue alone. Help is outlined in `--blue`. Nothing moves on hover.
+- **Stage strip.** Three cards, each with a number disc, a title, a one-line purpose, and key caps. The caps and short labels come from `stageModel()` (see "Help panel content"), which reads them from `KEY_BINDINGS`. Below the cards, one line "Anytime" lists the keys with `stage: 'anytime'` (B, M, `?`). While a practice runs, the Test card gets a 3 px `--ink` border and the Learn and Walk cards show their text in `--muted`; the keys stay listed.
+- **Scope.** The explorer has `--scope` background, a 2 px `--ink` border, and a 14 px radius.
+  - Sonar canvas: `createSonarRenderer(canvas, { pixelsPerMeter: 24 * dpr, pulseSpeed: PULSE_SPEED, color: '#ffd23f', reducedMotion })`, for the first renderer and for every recreation (building load, device pixel ratio change). The app owns sizing: a `ResizeObserver` sets both canvases' `width` and `height` to `Math.round(clientSize * devicePixelRatio)`; when the device pixel ratio changes, the renderer is disposed and created again with the new `pixelsPerMeter`.
+  - Overlay canvas, redrawn each frame (cleared to transparent): revealed landmark markers (beacons as a filled 5 px `--pulse` dot with a 1.5 px `--scope-ink` ring; silent landmarks as a 4 px hollow `--scope-ink` circle; the name in 12 px monospace `--scope-muted`, 8 px to the right), the listener as a 12 px `--scope-ink` triangle at the center pointing up, and a 12 px monospace `N` in `--scope-muted`, 16 px inside the canvas edge toward north (relative bearing `normalizeAngle(-PI / 2 - heading)`). Positions come from `worldToScreen(listener, point, width, height, 24 * dpr)`. There is no glow.
+  - **Pin.** The visual counterpart of a place sound (browse, practice feedback): a 12 px ring, 2.5 px `--scope-ink`, around the landmark, and a name chip to its right (`--scope` fill, 1 px `--scope-ink` border, 12 px monospace `--scope-ink` text). Full opacity for `PIN_HOLD_SECONDS` (1.5 s), then fading over `PIN_FADE_SECONDS` (0.5 s, or 0.25 s under reduced motion). A pin is drawn even when walls lie between and even when the landmark is off screen (it then has only its edge cue). It leaves a remembered marker at 0.35 like a reveal, except during a practice, when no marker is drawn.
+- **Direction cues** (`sonar.setDirectionCues`, every frame): one per playing beacon, `{ bearing: cue.bearing, strength: 0.15 + 0.45 * clamp01(spatialGain / BEACON_TUNING.maxGain), color: '#f3efe6' }` with `cue` and `spatialGain` from `beaconCue`, so the strength runs from 0.15 to 0.6 (the composed `cue.gain` already carries the level, the bus, and the duck, and would cap the strength near 0.31); during a bump flash one `--pulse` cue at bearing `0` (forward) or `PI` (back) with strength falling linearly from 1 to 0 over 0.4 s; and while a pin cue runs (`PIN_CUE_SECONDS`, 2.0 s) one `--scope-ink` cue toward the pinned landmark, `bearing = relativeBearing(listener, position)` recomputed every frame so it follows a turn, with strength falling linearly from `PIN_CUE_STRENGTH` (0.9) to 0.
+- **Places list.** One row per landmark, in `placesClockwise` order. A kind badge in 11 px bold capitals, 4 px radius: `EXIT` white on `--green`, `ESCALATOR` white on `--blue`, `HAZARD` `--ink` on `--hi` with a 2 px `--ink` inset border, `PLACE` `--ink` on `--card` with a 1.5 px `--line` inset border. The kind is always in the badge text, never in hue alone. Below or beside it, the name in bold and the words (`11 meters, behind right, through a wall`) in 13 px monospace `--muted`. The cursor row has a `--hi` background, a 4 px `--ink` bar on its left, `aria-current="true"`, and its words in `--ink`.
+- **Practice card.** A card in the panel's top slot. The open question is a 20 px bold line on a `--hi` band: `Face the Main entrance`. Above it `Question 2 of 5`; below it the hint `Turn with the arrow keys, then press Enter. P stops.`; then an ordered list of the answers so far (`Main entrance: correct, off by 12 degrees`). After the last answer the card keeps the list and adds `4 of 5 within 45 degrees` and `Press P to practice again.`
+- **Caption bar.** `--ink` background, white 19 px text, a 12 px capital label "Last said" in `#c9d3e6` (10.7:1 on `--ink`), at least two lines high so the layout does not jump. It shows the text of the latest announcement at once (R11.6) and is not a live region.
+- **Dialogs** (start notice, help): `--card` background, 2 px `--ink` border, 14 px radius, backdrop `rgba(17, 33, 58, 0.55)`, a `--blue` filled primary button with white text.
+- **Reduced motion.** Read once at startup, `reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches` (`false` where `matchMedia` is unavailable), and the same value is passed to every renderer the app creates and used for the overlay fade and the pin fade (shared conventions). The renderer omits rings and halves its fade, and the overlay matches. Every reveal, marker, pin, edge cue, and bump flash stays, because each one carries information. The app has no decorative motion of its own: the board has no transitions, and a selected row or an active stage changes at once.
+- **High contrast.** Controls keep real borders and the badge text names the kind, so nothing depends on a fill that forced colors would remove.
 
 ## Sound design
 
@@ -759,6 +878,7 @@ export const DUCK = { factor: 0.708, inSeconds: 0.08, outSeconds: 0.3 } as const
 - `headLockedSound(listener, sound, picker)`: position 1 m ahead of the listener; cue `{ distance: 1, bearing: 0, pan: 0, gain: composeGain(SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), lowpassHz: 20000, delaySeconds: 0, pitchRatio: pitchFactor }`. For UI sounds, the step, and the ping.
 - `directSound(listener, point, walls, sound, tuning, picker)`: `s = spatialize(listener, point, walls, tuning)`, with `walls = 0` for the bump and the beacon's current wall count for beacon enter and exit; cue `{ ...s, gain: composeGain(s.gain, SOUNDS[sound].level, BUS[SOUNDS[sound].bus], levelFactor), delaySeconds: 0, pitchRatio: pitchFactor * transpose }`. For the bump and the beacon enter and exit sounds (`transpose` is the kind's ratio, with the beacon tuning and the beacon's wall count for enter and exit).
 - `echoSound(listener, point, picker)`: `s = spatialize(listener, point, 0, ECHO_TUNING)`; cue `{ ...s, gain: composeGain(s.gain, SOUNDS.echo.level, BUS.sonar, levelFactor), pitchRatio: quantizeToScale(s.pitchRatio) * pitchFactor }`, keeping `s.delaySeconds` for a ping; `planSweep` sets it to `0`.
+- `landmarkSound` (see "Study") is `directSound` with `BEACON_TUNING`: the `landmark` sound for a silent landmark, and the kind's `beaconEnter` with its transposition for a beacon.
 - `VariantPicker.next(sound)` returns `{ variant: 0, pitchFactor: 1, levelFactor: 1 }` for a sound whose randomization is "none" in the sound table (`start`, `error`, and the loops). Otherwise it returns `{ variant, pitchFactor, levelFactor }`: the variant in shuffle order (uniform among the variants other than the previous one), `pitchFactor` uniform in `[1 - p, 1 + p]` with `p` from the table, and `levelFactor = 10 ** (-u * 1.5 / 20)` with `u` uniform in `[0, 1]`, so at most 1.5 dB down and never above 1. The picker's RNG is `createRng(0x50a7)`, separate from the synthesis seeds.
 
 ### Sound table
@@ -776,6 +896,7 @@ All sounds are mono, 48 kHz, synthesized at startup (R15.1). Every one-shot has 
 | `toggleOn` | B or M turns its state on | Two sine blips, A5 then D6, 50 ms each, 70 ms apart | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
 | `toggleOff` | B or M turns its state off | D6 then A5 (a different sound for the other state) | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
 | `whereAmI` | W | Dyad D5 + F#5, 5 ms attack, decay constant 120 ms, 300 ms | 3 | pitch +/-1 %, level | head-locked | ui | 0.3 |
+| `landmark` | `.` or `,` on a silent landmark; practice feedback for one | Soft wooden knock on F#5: partials 1 and 3.9 at 1 and 0.25 (each +/-30 % by seed), 3 ms attack, decay constant 70 ms, 220 ms, 2-pole low-pass at 4 kHz | 3 | pitch +/-1 %, level 0 to -1.5 dB | the landmark, `BEACON_TUNING` with its walls | beacon | 0.45 |
 | `start` | Start activated | Arpeggio D5, F#5, A5 at 0, 80, 160 ms, each with decay constant 150 ms, 500 ms | 1 (plays once) | none | head-locked | ui | 0.25 |
 | `error` | Import failed | B4 then F#4, 120 ms each, 10 ms attack | 1 (rare) | none | head-locked | ui | 0.3 |
 | `beaconEnter` | A beacon loop starts | Rising bell pair D5 to A5, 30 ms attack (the fade-in chime), 250 ms; transposed by kind: exit x1, escalator x0.5, hazard x0.75 | 3 | pitch +/-1 %, level | beacon, `BEACON_TUNING` with its walls | beacon | 0.4 |
@@ -811,7 +932,7 @@ Notes:
 2. Start (click or key on the button): create the engine in the handler (on failure, announce "audio unavailable" and continue silently); close the notice; await the sound bank (a failed render is treated as audio unavailable); load the Clinic lobby; create the sonar renderer; start the renderer and the frame loop; focus the explorer; play `start`; announce the building.
 3. If `engine.context.state` is still `suspended` after Start, the next handled key calls `engine.resume()`.
 4. Frame loop (`requestAnimationFrame`), with `now = performance.now() / 1000`: hand sweep echoes due within 0.05 s to the engine, and pulse the sectors with `now >= start` (see "Sweep"); `updateBeacons` with `selectBeacons` and apply the actions; update playing loops with `beaconCue` and `duckFactor(now)`; set direction cues; `tick` the throttle and write emitted texts; draw the overlay.
-5. Building load: cancel the sweep, release every loop of the old building through the driver (the next `updateBeacons` call desires only the new building's ids, which carry the new serial, so it releases the old loops and starts new ones within the budget), dispose and recreate the sonar renderer, clear remembered markers, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
+5. Building load: cancel the sweep, release every loop of the old building through the driver (the next `updateBeacons` call desires only the new building's ids, which carry the new serial, so it releases the old loops and starts new ones within the budget), dispose and recreate the sonar renderer, clear remembered markers, the place cursor, any practice, and the last practice result, create the explorer, set beacons on, `setListener` and `setView`, update the panel and the sample buttons' `aria-pressed`, announce.
 6. `pagehide`: cancel the frame loop, `sonar.dispose()`, `engine.dispose()`. A `pageshow` with `persisted: true` (a page restored from the back/forward cache after that teardown) reloads the page, so it starts again from the notice.
 
 ## Error handling
@@ -827,6 +948,9 @@ Notes:
 | `localStorage` throws | Defaults, no persistence, no message |
 | Sample building fails to parse | Assertive `The sample building could not be loaded.`; the previous building stays (prevented by the sample tests) |
 | Device pixel ratio changes | Canvases resized; renderer recreated |
+| `.` or `,` in a building without landmarks | Polite `No places in this building.` |
+| P with fewer than 2 places at least 1 m away | Polite `Practice needs at least 2 places that are 1 meter or more away.`; nothing starts |
+| A refused key during a practice | Polite `Not available during practice. Press P to stop.`; nothing else changes |
 
 ## Correctness properties
 
@@ -894,9 +1018,33 @@ _Requirements: R9.1, R9.4, R9.5_
 
 ### Property 8: every gain sent to the engine is in `[0, 1]`
 
-For every scene, listener, picker seed, time, and snapshot, every cue in the sound requests of `planPing`, `planSweep` (start sound and echoes), the step and bump sounds of `step` outcomes, `headLockedSound` for every UI sound id, `directSound` for `beaconEnter` and `beaconExit`, and `beaconCue` for every beacon with `duck = duckFactor(time, snapshot)` passes the engine's cue rule: `gain` is a number in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and greater than `0`, `delaySeconds` is finite and at least `0`, and each of these is finite as a 32-bit float. In addition, `composeGain` of up to 6 arbitrary doubles (including `NaN`, `+/-Infinity`, negatives, and values above 1) is in `[0, 1]` and equals the plain product when every factor is in `[0, 1]`; and `parseStoredVolume` of any string or `null` is in `[0, 1]`. The test is created with the sonar plans (group 3) and extended to beacons and UI sounds (group 4).
+For every scene, listener, picker seed, time, and snapshot, every cue in the sound requests of `planPing`, `planSweep` (start sound and echoes), the step and bump sounds of `step` outcomes, `headLockedSound` for every UI sound id, `directSound` for `beaconEnter` and `beaconExit`, `landmarkSound` for every landmark of the generated building, and `beaconCue` for every beacon with `duck = duckFactor(time, snapshot)` passes the engine's cue rule: `gain` is a number in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and greater than `0`, `delaySeconds` is finite and at least `0`, and each of these is finite as a 32-bit float. In addition, `composeGain` of up to 6 arbitrary doubles (including `NaN`, `+/-Infinity`, negatives, and values above 1) is in `[0, 1]` and equals the plain product when every factor is in `[0, 1]`; and `parseStoredVolume` of any string or `null` is in `[0, 1]`. The test is created with the sonar plans (group 3) and extended to beacons and UI sounds (group 4).
 
-_Requirements: R15.5, R15.8, R9.3_
+_Requirements: R15.5, R15.8, R9.3, R17.4_
+
+### Property 9: facing a place brings it ahead
+
+For every building, explorer (position inside the bounds, `headingSteps` an integer in `[0, 23]`, start heading normalized), and landmark at distance at least `0.01` m from the explorer: `steps = faceSteps(listenerOf(explorer), landmark.position)` is an integer in `[-12, 12]`, and for `faced = turn(explorer, steps)`, `|relativeBearing(listenerOf(faced), landmark.position)| <= PI / 24 + 1e-9` and `describeBearing(relativeBearing(listenerOf(faced), landmark.position)) === 'ahead'`. For a landmark closer than `0.01` m, `faceSteps` is `0`.
+
+_Requirements: R17.5, R17.6_
+
+### Property 10: browsing visits every place in one cycle
+
+For every building with `n >= 1` landmarks and every listener: starting from a `null` cursor and applying `stepCursor(..., 1)` `n` times visits every landmark exactly once, and one more step returns to the first; the same holds for `-1`; for every non-null cursor, `stepCursor(stepCursor(c, 1), -1)` returns `c`; and for a fixed position, the sequence of ids visited from a given non-null cursor is the same for every heading of the listener (the generator draws several headings at one position).
+
+_Requirements: R17.2, R17.3_
+
+### Property 11: practice questions are fair and reproducible
+
+For every building, listener, and seed: `startPractice` is `null` exactly when fewer than 2 landmarks lie at least 1 m from the listener; otherwise `targets` holds `min(5, eligible)` distinct landmark indexes, each of an eligible landmark; the same building, listener, and seed give equal targets; `answers` is empty; and `currentTarget` is `targets[0]`.
+
+_Requirements: R18.1, R18.2_
+
+### Property 12: a practice answer is correct exactly within 45 degrees
+
+For every practice and listener: answering the open question gives `errorRadians` equal to `|relativeBearing(listener, target.position)|` (exactly, the same call), in `[0, PI]`, and `correct === (errorRadians <= PI / 4)`; the practice gains exactly one answer; `practiceScore(...).correct` equals the number of correct answers; after `targets.length` answers `isFinished` is true and `currentTarget` is `null`; and one more `answerPractice` throws `RangeError`. The generator places the target at relative bearings from `(-PI, PI]` and from `0`, `PI`, and `PI / 4` plus or minus `1e-12`.
+
+_Requirements: R18.5_
 
 ## Example tests
 
@@ -919,7 +1067,12 @@ _Requirements: R15.5, R15.8, R9.3_
 | `beacons` | The 7th-nearest beacon is not selected; a beacon at 30.5 m is not selected; beacons off gives `[]`; a releasing beacon desired again gives `resume`, not `start`; the full budget defers a start until a release has stopped; loop ids differ between two loads of the same file |
 | `settings` | `parseStoredVolume` of `null`, `""`, and `"  "` gives 0.8; `"abc"`, `"-0.1"`, and `"1.2"` give 0.8; `"0.73"` gives 0.75; `"0"` gives 0; `"1"` gives 1; `stepVolume(0.95, 0.1)` is 1 and `stepVolume(0.05, -0.1)` is 0 |
 | `synth/recipes` | Every recipe has an attack of at least 0.002 s, a variant count matching the sound table, a level and bus; loop frequencies give whole cycles per loop length |
-| `help` | `helpModel()` lists every `KEY_BINDINGS` row and the Tab row; the audio mapping section mentions every beacon kind |
+| `help` | `helpModel()` lists every `KEY_BINDINGS` row and the Tab row; the audio mapping section mentions every beacon kind, places, and the practice |
+| `help` (stages) | `stageModel()` returns Learn, Walk, and Test with the keys of their rows, merges `鈫?鈫?step`, lists B, M, and `?` as anytime, and every row with a stage appears exactly once |
+| `keymap` (study) | `,`, `.`, F, and P resolve to `place -1`, `place +1`, `face`, and `practice` in the `explorer` and `page` contexts, and give `null` in `dialog`, with Ctrl held, and on repeat; every row with a `stage` has a `cap` and a `short` label |
+| `study` | At the Clinic lobby start (4.5, 9, facing north), `placesClockwise` gives Reception desk, Consulting rooms, Stairs down, Main entrance, Waiting area, Restrooms (compass angles about 72.3, 72.7, 111.5, 138.6, 200.6, and 342.9 degrees); with no cursor `.` gives Reception desk and `,` gives Restrooms; from Restrooms `.` wraps to Reception desk, and `,` from Reception desk wraps to Restrooms; turning 90 degrees does not change the cycle; an unknown cursor id acts like `null`; a building without landmarks gives `null`; `faceSteps` is 12 for a point straight behind, 1 for a point 8 degrees right of ahead, 0 for a point 7 degrees right of ahead, and 0 for a point at the listener's position; `placeRows` marks exactly one row current, labels silent landmarks `PLACE`, and its `words` equal what `whereAmI` says after the name; `landmarkSound` is `beaconEnter` with the kind's transposition for a beacon and `landmark` for a silent landmark, and has a lower cutoff through a wall |
+| `practice` | One eligible landmark gives `null`; landmarks closer than 1 m are skipped; six landmarks give five different questions; one seed gives one order, and another seed can give another; an answer 44 degrees off is correct and 46 degrees off is not; `Spot on.` at 0.2 degrees; `Off by 1 degree.` in the singular; the finish text lists the missed names in question order and has no `Missed:` part when every answer is correct; the start text and a mid-practice answer text for the Clinic lobby with a fixed seed; `answerPractice` after the last question throws |
+| `contrast` | Every token pair of the "Visual design" table meets its ratio, computed from the tokens in `style.css` (task 9.4) |
 
 ## Manual checklists
 
@@ -928,7 +1081,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 ### Keyboard-only pass
 
 - [ ] From page load to exploring the Subway concourse and importing a file, everything works without a mouse.
-- [ ] Tab order is Help, explorer, Clinic lobby, Subway concourse, Import scene file, Volume (then Dismiss when the problems panel shows); Shift+Tab reverses it; focus never gets stuck.
+- [ ] Tab order is Clinic lobby, Subway concourse, Import scene file, Help, explorer, then Dismiss (when the problems panel shows) and Volume; Shift+Tab reverses it; focus never gets stuck.
 - [ ] Every focusable element shows the accent focus ring.
 - [ ] Arrows, Space, and Enter on the volume slider and buttons operate those controls and do not move the listener.
 - [ ] `?` opens help with focus inside; Esc closes it and focus returns to where it was.
@@ -952,7 +1105,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 
 ### Contrast
 
-- [ ] Measure `--text`, `--muted`, and `--accent` against `--bg` and `--surface`, the border against both, and the focus ring, with the browser's contrast checker or a contrast tool: text at least 4.5:1, borders and focus at least 3:1.
+- [ ] Spot-check the "Visual design" token pairs with the browser's contrast checker (the contrast test already computes them from `style.css`): text at least 4.5:1, borders and focus at least 3:1, including the badges, the selected place row, and the caption bar.
 - [ ] Windows high contrast mode leaves controls usable.
 
 ### Audio (headphones)
@@ -968,6 +1121,16 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] Repeated echoes and steps do not sound like one sample repeated.
 - [ ] Walking into a wall gives a soft thud; stepping back into a wall sounds duller than forward.
 - [ ] A level meter on the system output shows peaks below -1 dBFS during a sweep with five beacons playing at volume 100.
+
+### Study and practice
+
+- [ ] `.` and `,` walk the places clockwise and counterclockwise from the Clinic lobby start. Each plays its own sound from its true side (a chime for the exit, a hum for escalators, a soft knock for silent places), muffled through walls, and the same place is highlighted in the list, pinned on the scope, and announced with its distance and direction.
+- [ ] `F` turns to face the chosen place; a ping then shows it straight ahead, and the announcement says `Facing <name>`.
+- [ ] Turning in place does not change which place `.` visits next.
+- [ ] P starts a practice: beacons fade out, the Places card gives way to the Practice card, markers and names disappear from the scope, the Test stage is marked, and the question is announced. Steps, Space, W, M, `.`, `,`, and F answer with "Not available during practice."; turns, B, volume, and help work.
+- [ ] Facing the named place and pressing Enter says `Correct` or `Spot on`; facing away says how far off it was, plays the place from where it really is, and pins it. After the last question the score and the missed places are announced, beacons and markers come back, and the card keeps the list.
+- [ ] A practice in blackout works by ear alone, and the Practice card can be read with a screen reader.
+- [ ] Loading another building during a practice ends it.
 
 ### Visual, sound off
 
@@ -991,13 +1154,14 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 
 ## Showcase checklist
 
-- [ ] **1:15 to 2:05 (50 s).** Load the Clinic lobby; press B; ping twice, turn toward the main entrance's chime, sweep once, take a few steps, bump a wall, press W. The sequence fits in 50 s and the W text is readable in the panel when blackout is turned off at the end of the shot (or captioned in the edit).
-- [ ] **2:05 to 2:30 split screen.** A 960 x 1080 window shows the explorer, the panel, and the footer without scrolling; a sweep in the Subway concourse reads well next to EchoCrypt's cyan pulse.
+- [ ] **1:15 to 2:05 (50 s).** Load the Clinic lobby; press B; press `.` twice to hear two places; press F to face the Main entrance; take a few steps and bump a wall; press P and answer two questions (the app says how far off each answer was); press W. The sequence fits in 50 s and the Last said text is readable when blackout is turned off at the end of the shot (or captioned in the edit).
+- [ ] **2:05 to 2:30 split screen.** A 960 x 1080 window shows the scope, the panel, the stage strip, and the caption bar without scrolling; a sweep in the Subway concourse reads as a different product next to EchoCrypt (a bright board with amber pulses against near-black and cyan).
 - [ ] The recording uses browser audio captured directly, so the stereo image survives.
 
 ### Blind-test success criterion (product brief section 10)
 
 - [ ] Procedure: a tester who has not seen the Clinic lobby wears headphones; the operator loads it, presses B, and gives the keyboard to the tester with a 30-second explanation of the keys; the tester explores for one minute without pressing W, then stops and points (relative to their current facing, which the operator notes) toward the main entrance. The operator turns blackout off, presses W, and compares. Pass: within 45 degrees.
+- [ ] The 30-second key explanation covers the Walk keys only (arrows, Space, Enter). The tester does not use `,`, `.`, F, W, or P in this test. Practice (R18) runs the same 45-degree check inside the app, but its scores are not part of the recorded blind-test result.
 - [ ] Run it with at least two first-time testers. The criterion holds when a majority pass. Record every result, including failures, in `apps/sonar-sight/README.md` (concept review F10: say plainly who tested).
 
 ## Testing strategy
@@ -1026,6 +1190,9 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 | R14 | Visual checklist; contrast checklist; showcase split-screen item |
 | R15 | Property 8; `scale`, `mixer`, `variants`, `synth/recipes`, and `settings` example tests; audio checklist |
 | R16 | Showcase checklist; blind-test procedure |
+| R17 | `study` example tests; Properties 9 and 10; Property 8 (`landmarkSound`); study and practice checklist |
+| R18 | `practice` example tests; Properties 11 and 12; study and practice checklist |
+| R19 | `help` (stages) and `contrast` example tests; visual, contrast, keyboard-only, and showcase checklists |
 
 ## Open questions
 
@@ -1041,5 +1208,9 @@ These are decisions this design made beyond the brief. Each has a default; the o
 8. **Sweep echoes without distance delay**, so the clockwise order holds; sector reveals lag their echoes by up to 0.6 s.
 9. **Hazard proximity alert.** Not included. An assertive "Hazard nearby" when within 1.5 m of a hazard would be a small addition if wanted.
 10. **Captions in blackout for the video.** Not included; the edit adds captions. A `?captions` URL switch that shows the last announcement in the blackout overlay would help recording but weakens blind testing.
-11. **Accent color.** The core's cyan is used so the split screen shows one sonar; a distinct lab color is possible.
+11. **Accent color.** Decided: amber pulses (`#ffd23f`) on a dark scope inside a light board, so the two apps differ at a glance (EchoCrypt is near-black with cyan). The renderer's `color` option makes this a one-line setting.
 12. **Celeste screenshots.** If the owner provides them, the shared defaults (variants, offsets, duck depth and times) replace the values in the sound table.
+13. **Product shape.** SonarSight is a Learn, Walk, Test tool (ADR-0006). A building audibility audit, a top-down map mode, and chart mode (Mode A) were considered and are not in this spec.
+14. **Key choice.** `,` and `.` browse places because brackets need AltGr on many layouts, which the modifier rule rejects. `F` and `P` are plain letters like `W`, `B`, and `M`.
+15. **Practice is deliberately small.** One level, five questions, a spoken question, no hint, no timer, no stored score, turning only. Harder variants (walking between questions, a timer) would be a later spec.
+16. **Beacon exit sounds at practice start.** Starting a practice turns beacons off the normal way, so each loop plays its exit sound and briefly tells the listener where up to 6 beacons are. A silent stop was rejected to keep one beacon code path, and the user starts the test while hearing them anyway.
