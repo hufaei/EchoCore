@@ -6,6 +6,8 @@ export const STORAGE_KEYS = {
   reducedIntensity: 'echo-crypt.reducedIntensity',
   captions: 'echo-crypt.captions',
   progress: 'echo-crypt.progress',
+  guideDone: 'echo-crypt.guideDone',
+  devSoundSet: 'echo-crypt.dev.soundSet',
 } as const;
 
 const DECIMAL = /^\d+(\.\d+)?$/;

@@ -8,6 +8,8 @@ describe('STORAGE_KEYS', () => {
       reducedIntensity: 'echo-crypt.reducedIntensity',
       captions: 'echo-crypt.captions',
       progress: 'echo-crypt.progress',
+      guideDone: 'echo-crypt.guideDone',
+      devSoundSet: 'echo-crypt.dev.soundSet',
     });
   });
 });
@@ -45,6 +47,17 @@ describe('parseFlag', () => {
     [' true', false, false],
   ] as const)('reads %j with fallback %s as %s', (raw, fallback, expected) => {
     expect(parseFlag(raw, fallback)).toBe(expected);
+  });
+
+  // R20.1: a missing, invalid, or unreadable value means "not done".
+  it.each([
+    ['true', true],
+    ['false', false],
+    [null, false],
+    ['yes', false],
+    ['', false],
+  ] as const)('reads a stored guideDone %j as %s', (raw, expected) => {
+    expect(parseFlag(raw, false)).toBe(expected);
   });
 });
 

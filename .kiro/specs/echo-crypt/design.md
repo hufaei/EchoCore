@@ -79,7 +79,8 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `wraith.ts` | pure | `WraithMode`, `WraithState`, `ALLOWED_TRANSITIONS`, `createWraith`, `stepWraith` |
 | `sim.ts` | pure | `SimState`, `SimEvent`, `createInitialState(level, attempt)`, `step(state, input, dt)`, `sceneWithoutWall` |
 | `reveal.ts` | pure | `planClapReveal`, `planStonePulse`, `EchoPlan`, `MarkerReveal` |
-| `threat.ts` | pure | `threatCues` |
+| `threat.ts` | pure | `threatStrength`, `threatColor`, `ThreatWave`, `threatWaves` (the game uses these); `huntPulse`, `threatCues` (retained, unused by the game) |
+| `guide.ts` | pure | `guideStep`, `CARD_TEXT`, `CONTROLS_HINT`, `NOISE_HINT`, `WAVE_HINT`, the guide state and observation types |
 | `captions.ts` | pure | `describeBearing`, `captionFor`, `CaptionQueue` |
 | `hearing-overlay.ts` | pure | `hearingOverlayModel(state)` returning drawing primitives |
 | `mixer.ts` | pure | `BusId`, `composeGain`, `Snapshot`, `SNAPSHOTS`, `snapshotFactor`, `lowpassCap` |
@@ -91,9 +92,10 @@ Every module may import `config.ts`; those edges are left out of the graph.
 | `progress.ts` | pure | `parseProgress`, `markCleared`, `isUnlocked` |
 | `controls.ts` | pure | `controlsModel()` (rows for the controls screen, from `KEY_BINDINGS`) |
 | `synth/recipes.ts` | pure | `SoundId`, `RECIPES` (every sound as data) |
+| `synth/sets.ts` | pure | `SOUND_SET_IDS`, `DEFAULT_SOUND_SET`, `applySoundSet`, `parseSoundSet` |
 | `synth/render.ts` | adapter | Renders recipes with `OfflineAudioContext` into a sound bank |
 | `audio.ts` | adapter | Owns the `AudioEngine`; plays `SoundRequest`s; drives loops with fades; volume |
-| `view.ts` | adapter | Canvas sizing, the sonar renderer, the overlay canvas (markers, outlines, glints, hearing overlay) |
+| `view.ts` | adapter | Canvas sizing, the sonar renderer, the overlay canvas (markers, outlines, glints, the wraiths' sound ripples, hearing overlay) |
 | `ui.ts` | adapter | Screens, dialogs, HUD, caption strip, live region, focus, pointer lock, `beforeunload` |
 | `main.ts` | adapter | Startup, the frame loop, event dispatch, teardown |
 
@@ -147,10 +149,10 @@ Only these exports of `@jltnoorg/echocore` are used.
 | `probe`, `ProbeResult`, `RayHit` | Clap (360 rays, 30 m), stone throw (1 ray, 8 m), stone pulse (90 rays, 3 m) |
 | `wallsBetween` | Hearing, catching, reveal line of sight, nav-grid edges, occlusion of every world sound |
 | `slideMove` | Every mover: the player (radius 0.3 m) and wraiths (radius 0.35 m) |
-| `relativeBearing` | Threat cue bearing, caption directions |
+| `relativeBearing` | Threat ripple bearing, caption directions |
 | `spatialize`, `createTuning`, `Tuning`, `SpatialCue` | Wraith hearing and every world sound cue, with one `GAME_TUNING` |
 | `createAudioEngine`, `AudioEngine` | One engine, created in the Begin handler: `setListener`, `playOneShot`, `startLoop`, `updateLoop`, `stopLoop`, `setMasterGain`, `resume`, `dispose` |
-| `createSonarRenderer`, `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | Sonar canvas, clap and stone pulses, red threat arcs: `setView`, `pulse`, `setDirectionCues`, `start`, `stop`, `dispose`. The renderer draws only between `start()` and `stop()`, so the app calls `start()` right after creating it |
+| `createSonarRenderer`, `SonarRenderer`, `SonarRendererOptions`, `DirectionCue` | Sonar canvas, clap and stone pulses: `setView`, `pulse`, `start`, `stop`, `dispose`. The renderer draws only between `start()` and `stop()`, so the app calls `start()` right after creating it. The game does not call `setDirectionCues`: the threat ripples are drawn on the overlay canvas, and `DirectionCue` is only the return type of the retained `threatCues` |
 | `worldToScreen`, `ScreenPoint`, `revealTime`, `hitOpacity` | Overlay markers in the renderer's view and timing |
 | `ParseSceneResult` | The result type of `parseScene`, read by `parseLevel` |
 
@@ -688,7 +690,7 @@ Per mode, with speeds multiplied by `speedScale` (R9.7):
 - **Dormant:** no hearing, no movement, no sound events; not drawn, not cued, no loops (R9.2).
 - **Patrol (1.0 m/s, R9.3):** walk to `patrol[patrolIndex]`. Arrival within 0.05 m sets `pauseSteps = Math.floor((1.5 + r) * 60)` with `r` from `nextRandom`, so the pause is in `[90, 150)` steps (`floor`, not `round`, keeps 150 out); when the pause ends, `patrolIndex = (patrolIndex + 1) % patrol.length`. A one-point patrol stands guard.
 - **Investigate (1.6 m/s):** retarget to the loudest heard sound each step it hears one, and reset `lingerSteps`. `heardPlayerSteps` counts consecutive steps in which the presence was heard and resets to 0 otherwise. "At the target" means within 0.3 m, or the path is used up and the last move was blocked. `lingerSteps` counts steps at the target hearing nothing.
-- **Hunt (2.6 m/s):** while the presence is heard and is the loudest, target the player's current position and record `lastHeardPlayer`. Without the presence, keep moving toward `lastHeardPlayer` and count `unheardPlayerSteps`. On leaving hunt, `heardPlayerSteps = 0`.
+- **Hunt (2.5 m/s):** while the presence is heard and is the loudest, target the player's current position and record `lastHeardPlayer`. Without the presence, keep moving toward `lastHeardPlayer` and count `unheardPlayerSteps`. On leaving hunt, `heardPlayerSteps = 0`.
 
 A decoy works because a stone impact is louder than a quiet player's presence for one step, and after that step a player with the meter near 0 is not heard at all. A noisy player is retargeted at once, by the same rule, which is the lesson of the Bell Crypt.
 
@@ -731,17 +733,38 @@ Sizes: the Bell Crypt grid is 64 x 44 = 2816 cells; building it is 2816 x 35 dis
 
 ## Threat cues
 
-`threatCues(listener, wraiths)` returns one `DirectionCue` per active wraith within 10 m of the player, whether or not walls are between (R12.2):
+The game draws each wraith's sound as ripples at the screen edge (R12.2, R12.6). `threatWaves(listener, wraiths)` returns one `ThreatWave` for every non-dormant wraith closer than 10 m to the player, whether or not walls are between. Distance alone sets the wave's `closeness` and its `color`; the wraith's mode only sets the `hunting` flag:
 
 ```text
-d         = distance(player, wraith)
-proximity = 1 - d / 10                                 in [0, 1]
-weight    = { patrol: 0.5, investigate: 0.75, hunt: 1 }[mode]
-strength  = 0.55 * weight * (0.25 + 0.75 * proximity)  in [0, 0.55]
-cue       = { bearing: relativeBearing(listener, wraith.position), strength, color: '#b3122e' }
+d         = distance(player, wraith)                       meters, interpolated positions
+proximity = 1 - d / 10                                     in [0, 1] for d <= 10
+fadeIn    = clamp((10 - d) / 1.5, 0, 1)                    0 at 10 m, 1 from 8.5 m inward
+closeness = (0.45 + 0.55 * proximity) * fadeIn             = threatStrength(d); 0 at 10 m, 1 at 0 m
+color     = linear per-channel blend of the stops below by d   = threatColor(d)
+wave      = { bearing: relativeBearing(listener, wraith.position), closeness, color, hunting: mode === 'hunt' }
 ```
 
-The strength grows as the wraith gets closer and is highest while it hunts; the edge arc is faint at 10 m (about 0.07 on patrol). Positions are the interpolated ones of the frame. `sonar.setDirectionCues` is called every frame with these cues (an empty list when none).
+A wraith whose closeness is 0 (exactly 10 m or farther) gives no wave. At 0 m the bearing is undefined, so it is 0 (ahead).
+
+| Distance | Color | Role |
+| --- | --- | --- |
+| 10 m | `#7d1228` | Deep red, barely there |
+| 5 m | `#b3122e` | `--blood` |
+| 0 m | `#ff4a3a` | Bright scarlet |
+
+No channel of a stop is lower than the same channel of the stop before it toward the near end, so the rounded blend never gets darker as a wraith nears (Property 10). The stops, the 0.45 floor, and the 1.5 m fade-in are starting values in `config.ts`, tuned on screen. `threatStrength(d)` and `threatColor(d)` are pure exported helpers, and `threatWaves` composes them. Positions are the interpolated ones of the frame.
+
+`drawThreatWaves` in `view.ts` draws the waves on the overlay canvas, after the player triangle and before the hearing overlay. The game does not call the core renderer's `setDirectionCues`. The look is the owner's to tune through the `WAVE_*` constants at the top of `view.ts`; sizes are CSS pixels times the device pixel ratio, so the ripples keep their size on any display scaling.
+
+- **Source.** A point on the screen edge in the wraith's direction: the ray from the screen center at the wave's `bearing` (the view is heading-up, so the top of the screen is ahead and a positive bearing is to the right), cut by a rectangle inset 40 px from the canvas edge (`WAVE_EDGE_MARGIN_PX`).
+- **Ripples.** Three per wraith (`WAVE_RINGS`), each a nested arc of a circle around the source, on the side that faces the player. A ripple starts at a radius of 10 px (`WAVE_START_RADIUS_PX`) and grows to the wave's reach on a strong ease-out, `1 - (1 - phase)^4`, so it leaves the edge fast and settles. It fades in over the first 12 % of its life (`WAVE_FADE_IN_SHARE`) and fades out as it goes, by `(1 - phase)^1.5`. The crest is a gradient along the arc: clearest facing the player and transparent at both tips. A soft glow (4 to 12 px of `shadowBlur`, by closeness) surrounds it. The source also shows a small dot (2 to 4.5 px in radius) that beats with each new lead ripple, so the eye finds where the sound comes from.
+- **Timing.** A ripple takes 1.8 s from birth to gone (`WAVE_PERIOD_SECONDS`); a hunting wraith's takes 0.9 s (`WAVE_HUNT_PERIOD_SECONDS`), so its ripples come twice as fast. The three ripples of a wraith are a third of a life apart, and each further wraith is offset by `WAVE_PHASE_SPREAD` (0.37 of a life) so that two wraiths do not beat in lockstep.
+- **Closeness `c` sets four things.** Clarity, the opacity of the clearest part, from 0.22 to 1 (`WAVE_MIN_CLARITY`): `0.22 + 0.78 c`. Thickness from 1.2 to 6.7 px (`WAVE_MIN_WIDTH_PX`, `WAVE_WIDTH_RANGE_PX`), tapering to half as a ripple spreads. Reach from 70 to 260 px (`WAVE_MIN_REACH_PX`, `WAVE_MAX_REACH_PX`), at most 60 % of the way from the source to the player (`WAVE_MAX_REACH_SHARE`). Spread, half the angle of the arc, from 0.5 to 0.85 rad (`WAVE_MIN_HALF_ANGLE`, `WAVE_MAX_HALF_ANGLE`). The color is `threatColor(d)`.
+- **Reduced motion.** The ripples stand still in a fixed pose (`WAVE_STATIC_PHASES`: 0.18, 0.5, and 0.82 of a life), so direction and distance still read but the hunting rhythm does not (open question 20).
+
+Distance reads from clarity, thickness, reach, and spread as well as from the hue (the edge of the view is poor at telling hues apart, and a red-green color-blind player still sees brightness and size); the color shift only reinforces it. Closeness fades in over the outermost 1.5 m, so a wraith crossing 10 m shows its faintest, thinnest, shortest ripples first and does not appear at full strength.
+
+`threatCues(listener, wraiths, nowSeconds)`, `huntPulse(nowSeconds)`, and the `HUNT_PULSE_MID` (0.8), `HUNT_PULSE_SWING` (0.2), and `HUNT_PULSE_HZ` (1.5) constants are the first version of the cue: one core `DirectionCue` per wraith whose strength was `threatStrength(d)` times `huntPulse(now)` (0.6 to 1) while hunting. They stay in `threat.ts` and `config.ts` and are still covered by tests (the `threat` example tests, Properties 7 and 10), but the game no longer calls them.
 
 Audio cues (R12.1): every active wraith has its moan loop, footsteps, and whispers at its position through `spatialize` with its wall count, so walls muffle them; while any wraith hunts, the head-locked hunt tone plays.
 
@@ -750,8 +773,8 @@ Sound-off counterparts (R12.3):
 | Audio event | Visual counterpart |
 | --- | --- |
 | Clap echoes | Walls light up as the ring reaches them |
-| Wraith moan, steps, whispers | Red edge arc toward the wraith |
-| Hunt tone | The arc at its strongest (weight 1) |
+| Wraith moan, steps, whispers | Red sound ripples leaving the screen edge toward the player in the wraith's direction, clearer, thicker, longer, and hotter the closer it is |
+| Hunt tone | The wraith's ripples come twice as fast (0.9 s per ripple instead of 1.8 s); not under reduced motion (open question 20) |
 | Stone impact | A small sonar pulse at the landing point |
 | Key chime | Glint, HUD "Key: taken" |
 | Locked thud | Door outline flash, HUD hint "Needs the key" for 2 s |
@@ -769,8 +792,8 @@ Captions (R12.4), when on: `captionFor(kind, bearing, walls)` gives text such as
 From back to front:
 
 1. Page background `--void`.
-2. **Sonar canvas:** `createSonarRenderer(canvas, { pixelsPerMeter: 28 * dpr, pulseSpeed: 1 / GAME_TUNING.delayPerMeter, holdSeconds: 0.3, fadeSeconds: 1.2, color: '#00e5ff', reducedMotion })`, followed at once by `sonar.start()` (the renderer draws only between `start()` and `stop()`). `reducedMotion` is read once at startup from `matchMedia('(prefers-reduced-motion: reduce)')` and passed explicitly, so the overlay's halved fade always matches the renderer. Rings, wall hits, outlines, and the red arcs. Leaving a level and `pagehide` call `sonar.dispose()`.
-3. **Overlay canvas**, cleared and redrawn each frame (R15.3): revealed key (a bone-white key glyph, 10 px) and exit (an arch glyph, 12 px) markers, the door outline in `--door`, the key glint, touched-wall outlines, the player as a 10 px bone-white triangle at the center at 0.6 opacity, and the hearing overlay when on. Positions come from `worldToScreen(listener, point, width, height, 28 * dpr)`; glow is a CSS `filter: drop-shadow` on this canvas.
+2. **Sonar canvas:** `createSonarRenderer(canvas, { pixelsPerMeter: 28 * dpr, pulseSpeed: 1 / GAME_TUNING.delayPerMeter, holdSeconds: 0.3, fadeSeconds: 1.2, color: '#00e5ff', reducedMotion })`, followed at once by `sonar.start()` (the renderer draws only between `start()` and `stop()`). `reducedMotion` is read once at startup from `matchMedia('(prefers-reduced-motion: reduce)')` and passed explicitly, so the overlay's halved fade always matches the renderer. Rings, wall hits, and outlines; it no longer draws any threat cue. Leaving a level and `pagehide` call `sonar.dispose()`.
+3. **Overlay canvas**, cleared and redrawn each frame (R15.3): revealed key (a bone-white key glyph, 10 px) and exit (an arch glyph, 12 px) markers, the door outline in `--door`, the key glint, touched-wall outlines, the player as a 10 px bone-white triangle at the center at 0.6 opacity, the wraiths' sound ripples (`drawThreatWaves`, see "Threat cues"), and the hearing overlay when on. World positions come from `worldToScreen(listener, point, width, height, 28 * dpr)` (the ripples use the wave's bearing instead); glow is a CSS `filter: drop-shadow` on this canvas.
 4. Fog vignette (CSS, decorative, `pointer-events: none`).
 5. **DOM HUD** (`aria-hidden="true"`, R15.4): bottom-center noise bar (4 px high, 40 % of the width, bone fill that turns `--blood` above 0.6), "Stones N" at the bottom left, "Key: none" or "Key: taken" at the bottom right, and a clap ring icon that fills during the cooldown with the text "Clap ready" when ready. The H state shows as "Hearing overlay (H)" at the top right while on.
 6. Caption strip.
@@ -798,7 +821,7 @@ The look is gothic Kiroween: candlelit black, bone, and one cold cyan sense. Imp
 | `--bone` | `#e8dfc8` | Titles, text, markers, focus ring (about 16:1 on `--void`) |
 | `--ash` | `#9c9484` | Secondary text, hints (about 6.9:1 on `--void`) |
 | `--sonar` | `#00e5ff` | Sonar reveal (the core default, shared with SonarSight) |
-| `--blood` | `#b3122e` | Threat arcs, high noise, death flash (non-text) |
+| `--blood` | `#b3122e` | The 5 m color stop of the threat ripples, high noise, death flash (non-text) |
 | `--door` | `#c8b68e` | Door outline (a dim bone) |
 | `--ember` | `#d9a441` | Candle afterglow on menu titles only |
 
@@ -808,7 +831,7 @@ The look is gothic Kiroween: candlelit black, bone, and one cold cyan sense. Imp
 - Fog vignette: a radial gradient darkening the edges to `--void`, plus two large blurred fog layers at 6 % opacity drifting by `transform` over 60 s and 85 s loops. On the play screen the vignette is static and the fog stays below 4 % so it never hides a reveal.
 - Screens: title, level select, controls, settings, level card, play, pause, win, lose. Transitions fade through black in 400 ms (`opacity` only, ease-out); the level card holds 1.6 s unless a key skips it (R16.5). Win: the bone title fades up with a candle glow. Lose: a `--blood` flash to 0.35 opacity over 120 ms, a fade to black over 600 ms, and a 6 px screen shake decaying over 250 ms.
 - Focus (R15.8): `outline: 2px solid var(--bone); outline-offset: 3px` on every focusable control.
-- Reduced motion (R15.6): no fog drift, no candle flicker (a static glow), no shake, and transitions become a 150 ms crossfade. The sonar ring is dropped by the renderer; every reveal, marker, outline, arc, and the door shrinking stay, because they carry information.
+- Reduced motion (R15.6): no fog drift, no candle flicker (a static glow), no shake, and transitions become a 150 ms crossfade. The sonar ring is dropped by the renderer; every reveal, marker, outline, threat ripple (standing still), and the door shrinking stay, because they carry information.
 - Reduced intensity (R14.4): no red flash (a 900 ms fade to black instead) and no shake.
 
 ## Sound design
@@ -910,11 +933,38 @@ Notes:
 
 - Syllable recipe: a sawtooth at the mood's base pitch mixed with noise (the voicing ratio), through a low-pass at 3 kHz and three band-pass formants (Q 8 to 12) that sweep between two vowel targets chosen by seed (F1 300 to 800 Hz, F2 900 to 2200 Hz, F3 2400 to 2800 Hz). Pool A: 90 to 140 ms, steady pitch. Pool B: 180 to 260 ms, a bend up and back by the mood's bend. Pool C: 220 to 320 ms, an ending that falls by twice the bend (rising in `investigate`, like a question). 10 ms attack and release.
 - Scheduling: while the mood is set, the scheduler plays the pattern in a loop with the syllable interval, then waits a gap from the audio RNG; picks within a pool use the variant picker. When the mood becomes `null` (dormant, level ended) or changes, it plays one C syllable of the old mood and goes silent (or starts the new mood after it).
-- Only the threat bus carries whispers, so the threat cue covers them visually.
+- Only the threat bus carries whispers, so the threat ripples cover them visually.
 
 ### Synthesis adapter
 
 As in SonarSight: `synth/recipes.ts` holds each recipe as data; `synth/render.ts` renders every `(soundId, variant)` with `new OfflineAudioContext(1, Math.ceil(seconds * 48000), 48000)` from oscillator, seeded noise buffer-source, biquad filter, and gain nodes with scheduled envelopes, then scales to a peak of 0.5. The moans are sums of oscillators with scheduled frequency and gain curves; the Shepard loop is summed in JS by phase accumulation, each voice starting at the phase the voice below reaches at the loop end, so its wrap is exact. Variants differ by seed in every layer: noise, filter centers, and timing, and for tonal layers partial levels, decay, onset, formant targets, and vibrato depth (never pitch). Loop layers have no attack or release (the engine fades loops); the seam crossfade is equal-power when the loop has noise and equal-gain for periodic tones. Loop ids name one sound each (`ambience:<floor>`, `moan:<wraith id>`, `hunt`, `doorGrind`). About 140 buffers are rendered (about 70 s of audio in total, under 15 MB of memory); nothing is fetched. Rendering starts on page load while the title is shown (R2.3) and reports progress for R2.4.
+
+## Sound sets
+
+Sound sets (R21) let the owner compare whole palettes by ear while testing locally. They are pure transformations of the recipe table, so the recipes stay the single source of sound data.
+
+`synth/sets.ts` exports `SOUND_SET_IDS = ['crypt', 'hollow', 'glass', 'close']`, `DEFAULT_SOUND_SET = 'crypt'` (the one constant R21.5 promotes), `applySoundSet(recipes, id): readonly Recipe[]`, and `parseSoundSet(raw: string | null): SoundSetId` (an exact, lowercase, known id, otherwise `DEFAULT_SOUND_SET`). A set is data, a `Voicing`:
+
+| Field | Effect | Never touches |
+| --- | --- | --- |
+| `brightness` | Multiplies the filter centers and cutoffs of noise layers and the low-pass of tone layers (`hz` of a noise layer, `lowpassHz`, `lowpassToHz`, `sweepToHz`), capped at 9000 Hz | `hz`, `glideToHz`, and `baseHz` of tonal and syllable layers (pitch, R13.8), formants |
+| `decay` | Multiplies a non-null `decaySeconds`; when the base layer had `decaySeconds <= durationSeconds / 2`, the result keeps it so (no clipped tails) | Loops (their seams and whole cycles) |
+| `attack` | Multiplies `attackSeconds`, floored at 0.002 s (0.03 s for `deathSting`) | Loops |
+| `partials` | Multiplies each partial's gain, clamped to `[0, 1]` | |
+| `q` | Multiplies the `q` of band-pass noise layers | |
+
+Starting values, tuned by ear:
+
+| Set | Character | `brightness` | `decay` | `attack` | `partials` | `q` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `crypt` | The shipped sound; the identity | 1 | 1 | 1 | 1 | 1 |
+| `hollow` | Darker, roomier, softer | 0.7 | 1.4 | 1.5 | 0.7 | 0.8 |
+| `glass` | Brighter, shorter, shimmering | 1.4 | 0.8 | 0.8 | 1.5 | 1 |
+| `close` | Dry, near, tight | 1.1 | 0.6 | 0.7 | 1 | 1.3 |
+
+Every set keeps each recipe's `id`, `bus`, `level`, `variants`, `pitchPercent`, `seconds`, `loop`, `pitchedHz`, and layer count, so `POOLS`, `audio-plan`, the picker, and the loop cycle lengths are unchanged. Levels are untouched, and the renderer's peak normalization still applies, so R13.10, R14.1, and R14.2 hold for every set.
+
+Selection happens once at startup: the sound bank renders `applySoundSet(RECIPE_LIST, id)`, where `id` is `DEFAULT_SOUND_SET` in a production build and, in a development build (`import.meta.env.DEV`), `?sounds=<id>` over the stored `echo-crypt.dev.soundSet` over the default (R21.2, R21.3). The sets are a few numbers, so they stay in the bundle; only the choosing is development-only, and `ui.ts` removes the select in a production build. The "Sound set" select only holds the choice; an "Apply and reload" button next to it writes the key (and updates `?sounds=` when the URL has it), drops the `beforeunload` prompt, and calls `location.reload()`, which re-renders the bank (the title's "Preparing sounds" progress covers it). When the owner has picked a favorite, `DEFAULT_SOUND_SET` becomes its id (R21.5) and the development select can stay.
 
 ## Settings and progress
 
@@ -926,11 +976,13 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 | `echo-crypt.reducedIntensity` | `"true"` or `"false"` | `false` | Default |
 | `echo-crypt.captions` | `"true"` or `"false"` | `false` | Default |
 | `echo-crypt.progress` | JSON `{ "cleared": ["antechamber", ...] }` | `{ "cleared": [] }` | `[]`; unknown ids are dropped |
+| `echo-crypt.guideDone` | `"true"` or `"false"` (R20.1) | `false` | Default |
+| `echo-crypt.dev.soundSet` | A sound set id (R21.2); read and written in development builds only | `DEFAULT_SOUND_SET` | `DEFAULT_SOUND_SET` |
 
 - Each field falls back on its own, so one bad value does not reset the others.
 - When storage throws (blocked, private mode, quota), settings live for the session and the settings screen and pause menu say "Settings will not be saved in this browser."
 - Volume (R14.3): `<input type="range" min="0" max="100" step="5">` labeled "Volume" with `aria-valuetext="<n> percent"`, on the title's settings screen and in the pause menu. On `input` it stores `String(value / 100)` (the gain, not the 0 to 100 slider value, so `parseVolume` reads it back) and calls `engine.setMasterGain(value / 100)` when the engine exists. `createAudioEngine({ masterGain: storedVolume })` uses the stored value from the first sound (R2.2).
-- Reduced intensity (R14.4) and sound captions are checkboxes in the same places.
+- Reduced intensity (R14.4) and sound captions are checkboxes in the same places. So is "First-time guide" (R20.7): checked while `guideDone` is false; unchecking writes `true`, checking writes `false`. In a development build both places also show a "Sound set" select (R21.2), labeled with each set's id and character; in a production build `ui.ts` removes it.
 - Progress (R16.1): `isUnlocked(index, orderedIds, cleared)` is true for index 0 and for a level whose predecessor is cleared. `markCleared` adds the id once.
 - No login, no server, no analytics (R14.6).
 
@@ -940,17 +992,54 @@ Storage keys and parsing are pure (`settings.ts`, `progress.ts`); reading and wr
 - Level select (R16.1, R3.14): the three levels in order, each a button with its name and "Cleared", "Locked", or "Unavailable: <first error>". Locked and unavailable levels are disabled buttons that stay focusable (with `aria-disabled="true"`) so their state can be read.
 - Controls (R16.3): rows from `controlsModel()`, built from `KEY_BINDINGS`, plus "Mouse: turn (click the game to capture the pointer)" and the recommendation to sneak with C.
 - Pause (R16.2): Escape opens a `<dialog>` with Resume, Restart, Volume, Reduced intensity, Sound captions, Controls, Quit to title. Escape or Resume closes it. Opening it exits pointer lock.
-- Win and lose (R16.4): Next level (when there is one) and Level select; Retry and Level select. `R` and `Enter` retry on the lose screen (R11.7).
+- Win and lose (R16.4): Next level (when there is one) and Level select; Retry and Level select. `R` and `Enter` retry on the lose screen (R11.7). While the guide is not done, the lose screen adds the tip line of R20.6 under its text, and clearing level 1 marks the guide done (R20.7).
 - Level card (R16.5): the level name in the title serif for 1.6 s; any key skips it.
 - Menus move focus with Tab and Shift+Tab, and with Up and Down inside the level list; Enter and Space activate. Menu sounds are `uiMove`, `uiSelect`, `uiBack`.
 
+## First-time guide
+
+The guide (R20) is a pure state machine in `guide.ts` plus thin wiring in `main.ts` and `ui.ts`. It replaces the two inline hint lines that `main.ts` had for level 1.
+
+**UX rule.** The game stops only where reading could cost the player: the wake card (a wraith is coming). Everything else is a light hint. A light hint never pauses the game, never takes focus, never blocks a key, sits next to the thing it explains (or on the centered line), and hides itself. So a first clap never freezes the screen: its reveal plays in full, a line above the noise bar says what the bar means, and the first time a wraith's sound waves appear, a line on the centered line says what they are.
+
+`guideStep(state, obs)` returns `{ state, card: CardId | null, hint: string, noiseHint: string }` and never mutates its arguments. `CardId` is `'wake'`. `state` is `{ shown: ReadonlySet<CardId>; noiseHintDone: boolean; waveHintDone: boolean }` and lives for one page load. `obs` is:
+
+| Field | Meaning |
+| --- | --- |
+| `done` | The stored `guideDone` flag |
+| `levelIndex` | 0 for The Antechamber |
+| `outcome` | `playing`, `won`, or `lost` |
+| `playSeconds` | Play time of this attempt, excluding the time a card or the pause menu was open |
+| `movedMeters` | Meters the player has moved this attempt |
+| `clapped` | True once the player has clapped in this attempt |
+| `noiseRaisedSeconds` | Seconds of play since the noise meter first reached `GUIDE_NOISE_HINT_AT` (0.15) in this attempt, or `null` before it |
+| `waveSeenSeconds` | Seconds of play since the first sound wave of a wraith was drawn (`threatWaves` returned at least one wave) in this attempt, or `null` before it |
+| `keyTakenNow` | True in the step the key was taken |
+
+- When `done` is true, `levelIndex` is not 0, or `outcome` is not `playing`: no card, empty hints, and the state is returned unchanged.
+- Card: `wake` when `keyTakenNow`, at most once (`shown`). The card is returned in the same call as the hints of that frame.
+- Controls hint (the centered line, `hint`): `CONTROLS_HINT` from `playSeconds >= 2` until the player has clapped and moved 3 m; otherwise empty.
+- Wave hint (the centered line, `hint`): `WAVE_HINT` while `waveSeenSeconds` is in `[0, 8)` and `waveHintDone` is false. It takes the place of the controls hint while it shows, because by then the player has long since stopped needing the controls line.
+- Noise hint (the line above the noise bar, `noiseHint`): `NOISE_HINT` while `noiseRaisedSeconds` is in `[0, 8)` and `noiseHintDone` is false.
+- A timed hint (noise or wave) that ran its full time is recorded: when its seconds reach 8, the returned state sets `noiseHintDone` or `waveHintDone`, so the hint ends and does not return on a retry. A retry after a loss before the 8 s are up shows it again.
+- Texts live in `guide.ts`: `CONTROLS_HINT` ("W A S D to move. Q and E or the mouse to turn. Space to clap."), `NOISE_HINT` ("This bar is your noise. Clapping and running fill it. Wraiths hear it. Stand still and it falls."), `WAVE_HINT` ("Sound waves at the screen edge point to a wraith. Clearer and thicker means closer."), and `CARD_TEXT` for `wake` (a wraith woke, it cannot see and only hears, hold C to sneak or Shift to run). Sneaking is explained on the wake card, where the player needs it.
+
+Wiring:
+
+- **Light hints.** `#hud-hint` carries the controls hint or the wave hint (`hint`). `#hud-noise-hint` sits directly above the noise bar (bottom center, below the door text and the captions), up to 40 em wide, and carries the noise hint. While it shows, the noise bar (`.hud-noise`) gets the class `guided`, the mark that the bar is the subject. Both lines are part of the `aria-hidden` HUD, so each is also sent to the polite live region once when its text changes to a non-empty string. `main.ts` records the play time at which `noise` first reached 0.15 (`GUIDE_NOISE_HINT_AT`) in the attempt and passes `noiseRaisedSeconds`, and records the play time of the first frame in which `threatWaves` returned a wave and passes `waveSeenSeconds`; a wraith at exactly 10 m draws nothing, so it does not start the wave hint. The visual treatment (type, color, plate, glow, motion) is the owner's: the markup and classes are `.hud-hint.shown`, `.hud-noise-hint.shown`, and `.hud-noise.guided`, and the default styling is a plain placeholder from existing tokens. Under `prefers-reduced-motion` the lines appear and hide without a transition.
+- **Freeze.** When the wake card opens, the frame loop does what pause does, without the pause menu: `s.paused` is set with `s.card = id`, held input is released, pointer lock is exited (and remembered), the `pause` snapshot is applied, and `<dialog id="dlg-guide">` opens with `showModal()`, focus on its Continue button. The sonar and overlay canvases keep drawing. Continue (button, Enter, Space) and Escape (`cancel`) close it, release the snapshot, clear `s.card`, and resume as `resume()` does. "Skip the guide" does the same and also writes `guideDone = true`. The pause triggers of R4.8 return at once while `s.card` is set. The card buttons ignore clicks for the first 0.3 s after the card opens, so a key still held from play (for example Space from a clap) cannot dismiss it. A hint announced in the frame the card opened is never read, because the modal makes the live region inert; so when the card closes after such a frame, the remembered hints are cleared and the next frame announces the one still showing.
+- **Queue.** `guideStep` runs on every unpaused frame, and the card it returns is queued in the session (`waitingCards`) instead of opening at once. The queued card opens only when the last clap is older than `GUIDE_CARD_AFTER_CLAP_SECONDS` (the ring's travel time to the farthest hit, `CLAP_MAX_DISTANCE_METERS * delayPerMeter` = 0.9 s, plus the 0.3 s hold and the 1.2 s fade, 2.4 s in all), the game is not paused, and the guide is not done. So a clap's reveal is never covered by the card, and a one-frame trigger such as taking the key is never lost. A queued card that did not open when the attempt ends or is left is un-marked as shown (`dropWaitingCards`), so a retry can still show it; restarting the guide (R20.5) clears the queue.
+- **Done and restart.** Checking the "First-time guide" checkbox also resets the page-load guide state to `INITIAL_GUIDE_STATE`, so the wake card and the timed hints show again. The flag is written when level 1 is won, when the card's skip button is pressed, and when the settings checkbox is unchecked. `ui.ts` reads and writes it inside `try`/`catch` with the other settings, so with blocked storage the guide still works for the page load.
+- **Lose tip.** The lose dialog has a hidden `<p id="lose-tip">`, shown while the guide is not done: "Tip: press H while playing to see what the wraith hears, then try again."
+- **Card and assistive technology.** The wake card is a labeled dialog (`aria-labelledby` on the title, `aria-describedby` on the text), so a screen reader reads it on opening.
+- **Reduced motion.** The card appears without animation under `prefers-reduced-motion` and with a 150 ms fade otherwise.
 ## Startup, frame loop, and teardown
 
 1. **Load:** render the title (no wait on audio, R2.6); validate the shipped levels; start rendering the sound bank with `OfflineAudioContext` (R2.3). No `AudioContext` exists yet.
 2. **Begin**, or a level-select button when no engine exists yet: both are the gesture that starts play after the title's headphones notice, and only these handlers call `createAudioEngine({ masterGain, maxVoices: 24 })` (R2.2). Later level starts reuse the engine. If it throws, say "Audio could not start. You can play without sound." and continue silently (R2.8). If the bank is not ready, show "Preparing sounds" with a progress bar and continue when it completes (R2.4); a failed render is treated like a failed engine.
 3. If `engine.context.state` is still `suspended`, show "Press any key to turn on sound" and call `engine.resume()` from that key press (R2.5).
 4. **Level start:** create the initial state for `attempt`; dispose any old renderer, create a new one with the startup `reducedMotion` flag, and call `sonar.start()`; start the ambience loop (faded in over 2 s by the app-side ramp, see "Loop fades"), the moans of active wraiths, and the murmur schedulers; show the level card with `levelToll`; set the `beforeunload` handler; start the frame loop when the card ends.
-5. **Frame** (`requestAnimationFrame`, `now = performance.now() / 1000`): `advanceClock`; for each step, `takeFrame` and `step`, then dispatch the step's events to `audio-plan`, `reveal`, the HUD, captions, and the live region in order; interpolate the listener; `setListener` and `setView`; update loops (`planLoops`), murmurs, and threat cues; draw the overlay; update the HUD.
+5. **Frame** (`requestAnimationFrame`, `now = performance.now() / 1000`): `advanceClock`; for each step, `takeFrame` and `step`, then dispatch the step's events to `audio-plan`, `reveal`, the HUD, captions, and the live region in order; interpolate the listener; `setListener` and `setView`; update loops (`planLoops`), murmurs, and threat waves (`threatWaves`); draw the overlay; update the HUD.
 6. **Pause** (Escape, `visibilitychange` to hidden, window `blur`, or `pointerlockchange` losing the lock during play, R4.8): stop stepping, apply the `pause` snapshot, release held input, open the pause dialog, announce "Paused". Resume removes the snapshot; the next frame's interval is clamped, so no catch-up happens.
 7. **Level end:** stop stepping; play the ending; fade every wraith loop and the hunt loop; remove `beforeunload`; after the ending sound starts, show the win or lose screen.
 8. **Leave a level** (quit, next, retry, level select): fade and stop every loop, cancel murmurs, `sonar.dispose()`, cancel the frame loop.
@@ -1020,7 +1109,7 @@ _Requirements: R3.2 to R3.12_
 
 ### Property 7: every gain sent to the engine is in `[0, 1]`
 
-For every level, input sequence, attempt, picker seed, presentation time, set of active snapshots with start and end times, reduced-intensity flag, and interpolation `alpha` in `[0, 1)`: every cue in the requests of `planEventSounds` for every step's events, of `planLoops` for every state, and of the murmur scheduler passes the engine's cue rule: `gain` is a number in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and greater than 0, `delaySeconds` is finite and at least 0, and each is finite as a 32-bit float. In addition, `composeGain` of up to 8 arbitrary doubles (including `NaN`, `+/-Infinity`, negatives, and values above 1) is in `[0, 1]` and equals the plain product when every factor is in `[0, 1]`; `snapshotFactor` is in `[0, 1]` for every bus and time; every `threatCues` strength is in `[0, 0.55]`; and `parseVolume` of any string or `null` is in `[0, 1]`.
+For every level, input sequence, attempt, picker seed, presentation time, set of active snapshots with start and end times, reduced-intensity flag, and interpolation `alpha` in `[0, 1)`: every cue in the requests of `planEventSounds` for every step's events, of `planLoops` for every state, and of the murmur scheduler passes the engine's cue rule: `gain` is a number in `[0, 1]`, `lowpassHz` and `pitchRatio` are finite and greater than 0, `delaySeconds` is finite and at least 0, and each is finite as a 32-bit float. In addition, `composeGain` of up to 8 arbitrary doubles (including `NaN`, `+/-Infinity`, negatives, and values above 1) is in `[0, 1]` and equals the plain product when every factor is in `[0, 1]`; `snapshotFactor` is in `[0, 1]` for every bus and time; every `threatCues` strength is in `[0, 1]`; and `parseVolume` of any string or `null` is in `[0, 1]`.
 
 _Requirements: R13.1, R14.1, R14.3, R12.2_
 
@@ -1035,6 +1124,33 @@ _Requirements: R13.2_
 For every level, attempt, and input sequence (noise bias in half of the runs), for every step and wraith: either the mode is unchanged and the step has no `wraithMode` event for it, or `(prev.mode, next.mode)` is one of the five edges of `ALLOWED_TRANSITIONS` and the step has exactly one `wraithMode` event for it with those `from` and `to`. A `dormant -> patrol` change happens only in a step with a `key` event, and a dormant wraith's position, heading, and timers are unchanged by the step.
 
 _Requirements: R9.1, R9.2_
+
+### Property 10: a closer wraith never gives a dimmer or cooler threat cue
+
+For every listener position and heading, every wraith position, every mode, and every time `now >= 0`:
+
+- `threatCues` returns no cue for a dormant wraith or for a wraith farther than 10 m, and exactly one cue per active wraith within 10 m.
+- With `d1 < d2 <= 10` along any direction, `threatStrength(d1) >= threatStrength(d2)`, and `luminance(threatColor(d1)) >= luminance(threatColor(d2))` (relative luminance of the `#rrggbb` color).
+- `threatStrength(10) = 0`, `threatStrength(0) = 1`, and every strength is in `[0, 1]`; every color matches `/^#[0-9a-f]{6}$/`.
+- A non-hunting cue's strength equals `threatStrength(d)` and its color is `threatColor(d)`, whatever the mode; a hunting cue's strength is in `[0.6, 1]` times `threatStrength(d)`, and `huntPulse(now)` is in `[0.6, 1]` and repeats every 2/3 s.
+- The bearing is `relativeBearing(listener, wraith)` and is positive for a wraith on the right.
+
+What the tests cover: the shared helpers `threatStrength`, `threatColor`, and `huntPulse`, and `threatCues`, which composes them. The screen draws `threatWaves` instead, whose `closeness` and `color` are `threatStrength(d)` and `threatColor(d)` of the same distance, so the monotonic bounds above hold for the ripples too. `threatWaves` itself (one wave per non-dormant wraith closer than 10 m, the `hunting` flag, the bearing) and `drawThreatWaves` have no automated test; the "Visual, sound off" checklist covers the drawing.
+
+_Requirements: R12.2, R12.6_
+
+### Property 11: the guide shows each card once, in level 1 only, and only when its trigger holds
+
+For every sequence of up to 200 observations with a non-decreasing `playSeconds` and `movedMeters`, a random `levelIndex` in 0 to 2, a random `outcome`, a `done` flag that is fixed for the run or flips to `true` at a random point, a random `clapped`, a `noiseRaisedSeconds` and a `waveSeenSeconds` that are each `null` or a time of 0 to 20 s (with 0, 7.99, and 8 over-represented), and a random `keyTakenNow`, fed one by one through `guideStep` with the state it returns:
+
+- The card is only ever `wake`, it is returned exactly in the first call where the guide applies (not `done`, level 1, outcome `playing`) and `keyTakenNow` holds, and it never repeats within the run; the returned `shown` set lists the cards returned so far.
+- A call returns no card and empty hints (`hint` and `noiseHint`), and leaves the state unchanged, when `done` is true, `levelIndex` is not 0, or the outcome is not `playing`.
+- `noiseHint` is `NOISE_HINT` exactly while `noiseRaisedSeconds` is in `[0, 8)` and `noiseHintDone` is false; `hint` is `WAVE_HINT` exactly while `waveSeenSeconds` is in `[0, 8)` and `waveHintDone` is false. Each flag becomes true once its seconds reach 8 and is never cleared.
+- The call never mutates its arguments (frozen input), and the same state and observation give the same result.
+
+The controls line and its end are covered by the `guide` example tests.
+
+_Requirements: R20.2, R20.3, R20.4, R20.5_
 
 ## Example tests
 
@@ -1053,15 +1169,17 @@ _Requirements: R9.1, R9.2_
 | `wraith` | Dormant does nothing until the key; patrol pause in `[90, 150)` steps from the RNG; patrol to investigate on a stone; investigate to hunt after 45 consecutive steps of presence and not after 44 with one gap; linger 180 steps then patrol from the nearest point; hunt to investigate on a louder stone, and after 60 unheard steps toward the last heard position; the stuck valve replans after 120 steps |
 | `nav` | Grid size for 10.2 m x 4 m is 21 x 8 with the last column unwalkable; a diagonal past a wall corner is not connected; a thin wall between two walkable cells cuts the edge; an unreachable target gives the nearest reachable cell |
 | `reveal` | 6 echoes from the 6 nearest walls with delay `d * 0.03`; a key behind a wall reveals at factor 0.35; a taken key is not revealed; the door outline needs a ray hitting the door; the plan is equal with and without wraiths in the state |
-| `threat` | Strength 0.55 for a hunting wraith at 0 m; about 0.069 for a patrolling wraith at 10 m; none at 10.01 m; dormant wraiths give no cue; a wraith behind a wall still gives a cue; bearing positive on the right |
+| `threat` | `threatStrength` is 0 at 10 m, 0.5325 at 8.5 m (the end of the fade-in), 0.725 at 5 m, and 1 at 0 m; `threatColor` returns exactly `#7d1228` at 10 m, `#b3122e` at 5 m, and `#ff4a3a` at 0 m, and `#98122b` (the midpoint) at 7.5 m; a patrolling and a hunting wraith at 3 m share the steady strength, the hunting one is multiplied by `huntPulse`; `huntPulse` is 1 at `now = 1/6` s (the sine peak), 0.8 at `now = 0`, and 0.6 at `now = 0.5` s; none at 10.01 m, and a strength-0 cue at exactly 10 m; dormant wraiths give no cue; bearing positive on the right; a wraith on top of the listener gives bearing 0, strength 1, and `#ff4a3a`. These test the retained `threatCues` and the helpers; `threatWaves` has no example test (see Property 10) |
+| `guide` | Nothing before 2 s; the controls line at 2 s; it ends once the player has clapped and moved 3 m, and not before; the noise hint shows from `noiseRaisedSeconds` 0 up to but not including 8 s and is empty before `null` and from 8 s; the wave hint shows while `waveSeenSeconds` is under 8 s, wins over the controls line, and gives the line back at 8 s; at 8 s the state is `noiseHintDone` and `waveHintDone`, and a later call with the seconds at 0 (a retry) shows nothing; a retry after a loss before 8 s shows the noise hint again; `wake` on `keyTakenNow`, once, also when the attempt clock restarts; the card and the hint of one frame come out of the same call; no card for a noisy frame or a visible wave; nothing for `done`, levels 2 and 3, or a finished attempt, and a card skipped there is still available later; a fresh state shows the card and the hints again; the wake text is one to three sentences |
 | `captions` | Direction words at the band edges; "through a wall" and "through 2 walls"; per-wraith throttle 4 s; at most 3 visible |
 | `hearing-overlay` | Labels for heard and unheard records; the model leaves the state deep-equal (frozen input) |
 | `mixer` | `composeGain(0.5, NaN)` is 0; snapshot ramp start, mid, hold, recovery; two snapshots multiply; low-pass cap takes the minimum |
 | `variants` | Over 1000 picks per pool no repeats and every variant appears; same seed same sequence |
 | `murmur` | Patrol plays A, A, B, A then a gap of 2 to 4 s; a mood change plays one C of the old mood; `null` ends with C then silence |
 | `audio-plan` | A moan or whisper cue has the same `pitchRatio` at 1 m and at 15 m (only echoes take the distance pitch); a sneaking step near a wall gives two requests in one frame (step and scrape); a step on water while running uses `step.water.run`; door opening gives enter, loop start at gain 0, and exit 1.2 s later; the ambience loop's target gain is 0 at its start, half its full gain 1 s later, and full from 2 s (the app-side long fade); at most 8 loops in the worst case of 3 hunting wraiths and an opening door; the first hunt starts `huntEnter`, the last ends with `huntExit` |
-| `settings`, `progress` | `parseVolume` of `null`, `""`, `"  "`, `"abc"`, `"-0.1"`, `"1.2"` (each 0.8), and `"0.73"` (0.75); flags; progress with unknown ids and invalid JSON; level 2 locked until level 1 cleared |
-| `synth/recipes` | Every attack at least 0.002 s; `deathSting` attack at least 0.03 s; every level at most 0.8; variant counts match the table (rare sounds at least 2, frequent 3 or 4); pitched frequencies are in `D_MINOR_HZ` except the named exceptions; loops hold whole cycles |
+| `settings`, `progress` | `parseVolume` of `null`, `""`, `"  "`, `"abc"`, `"-0.1"`, `"1.2"` (each 0.8), and `"0.73"` (0.75); flags (including `guideDone`: `"true"`, `"false"`, `null`, `"yes"`); progress with unknown ids and invalid JSON; level 2 locked until level 1 cleared |
+| `synth/recipes` | For the shipped recipes and again for every sound set: every attack at least 0.002 s; `deathSting` attack at least 0.03 s; every level at most 0.8; variant counts match the table (rare sounds at least 2, frequent 3 or 4); pitched frequencies are in `D_MINOR_HZ` except the named exceptions; loops hold whole cycles; every number is finite and every duration, decay, and `hz` is positive |
+| `sound-sets` | `crypt` deep-equals the input recipes; every set keeps `id`, `bus`, `level`, `variants`, `pitchPercent`, `seconds`, `loop`, `pitchedHz`, and the layer count; no `hz`, `glideToHz`, or `baseHz` changes; a loop's layers keep their attack, decay, and `am`; every non-crypt set differs from `crypt` and from the other sets in at least one layer parameter; an unfinished decay constant stays within `durationSeconds / 2` where the base did; `parseSoundSet` of `null`, `""`, `"GLASS"`, `"unknown"` gives `DEFAULT_SOUND_SET` and of `"glass"` gives `glass`; the input recipes are not mutated (frozen input) |
 | `controls` | `controlsModel()` lists every binding and the mouse row |
 
 ## Manual checklists
@@ -1084,7 +1202,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] A pulse ring expands from the listener; each hit point appears when the ring reaches it, then fades.
 - [ ] A wall hit by several adjacent rays shows a connected outline.
 - [ ] Turning the listener rotates the view so the heading stays up; a wall on the right stays on the right.
-- [ ] A direction cue for bearing `PI / 2` appears on the right edge.
+- [ ] The game's threat ripples for a wraith at bearing `PI / 2` (on the player's right) appear on the right edge. The game no longer calls the core's `setDirectionCues`, so the core cue itself is not exercised by this checklist.
 - [ ] With reduced motion enabled in the OS, no ring is drawn but hit points still appear.
 - [ ] After `stop`, the performance profiler shows no animation frames from the renderer.
 
@@ -1102,8 +1220,10 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 
 ### Visual, sound off
 
-- [ ] With the system muted, each level can be finished: walls and door from claps, the key and exit markers, the red arcs, the noise bar, the stone pulse, the door outline, and the captions (when on) carry every spatial event (R12.3).
-- [ ] A clap never shows a wraith; only the arcs and the hearing overlay (H) do.
+- [ ] With the system muted, each level can be finished: walls and door from claps, the key and exit markers, the sound ripples at the screen edge, the noise bar, the stone pulse, the door outline, and the captions (when on) carry every spatial event (R12.3).
+- [ ] A clap never shows a wraith; only the sound ripples and the hearing overlay (H) do.
+- [ ] A wraith's sound ripples are visible on a dark display at 8 m, and at 3 m they are clearly clearer, thicker, longer, and hotter in color. The player can say "far", "medium", or "near" from them alone, and where the wraith is (ahead, left, right, behind) from where they leave the screen edge. A hunting wraith's ripples come twice as fast and the rhythm reads without strobing (R12.6). Their size in CSS pixels is the same at 100 %, 150 %, and 200 % display scaling.
+- [ ] With reduced motion on, the ripples stand still in their fixed pose, and direction and distance still read from them (the faster hunting rhythm is not shown, open question 20).
 - [ ] Markers behind a wall appear dimmer than markers in the open.
 
 ### Game feel
@@ -1116,6 +1236,24 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 - [ ] Bell Crypt water noise: after a lure, a tester who sneaks with stop-and-go reaches the key unheard, and one who sneaks without stopping is heard; record whether the stop-and-go expectation was discovered without help.
 - [ ] Bell Crypt lure timing: a lure thrown while the warden is at the north end of its sweep is not heard, and testers learn to time the throw; tune the sweep or the stone loudness if it frustrates.
 
+### First-time guide
+
+- [ ] With a fresh profile (or "First-time guide" checked), level 1 shows the controls line after 2 s. The first clap plays its full reveal with no freeze, and a line directly above the noise bar says what the bar is for while the bar is marked; it hides itself after about 8 s of play. With the guide done, none of this shows.
+- [ ] When the first wraith's sound waves appear (after the key is taken), a line on the centered line says what they are for about 8 s of play, in place of the controls line, and the game does not stop. A hint that ran its full 8 s does not come back after a loss and a retry; one that the loss cut short shows again.
+- [ ] The wake card appears on taking the key; it freezes the game and continues with Enter, Space, the button, or Escape (Escape does not open the pause menu). It is the only card: no card ever appears for a clap, the noise bar, or the waves.
+- [ ] After a card, held keys do not stay "stuck", the pointer lock returns if the mouse was in use, and the clock does not jump. A held Space does not dismiss a card the moment it opens.
+- [ ] A card never covers a clap reveal: take the key right after a clap and the wake card waits until the reveal has faded.
+- [ ] Focus lands on Continue, a screen reader reads the card, and with reduced motion the card appears without animation.
+- [ ] "Skip the guide" ends it; clearing level 1 ends it; unchecking "First-time guide" ends it; checking it brings the whole guide back at once, the card and the hints (the checkbox resets the page's guide state). A reload keeps the checkbox state.
+- [ ] A loss with the guide not done shows the H tip; with the guide done it does not.
+- [ ] Levels 2 and 3 never show the card or a hint.
+
+### Sound sets (development build)
+
+- [ ] The "Sound set" select shows in the settings screen and the pause menu, and `?sounds=glass` selects `glass`; the page reloads and the title shows "Preparing sounds" again.
+- [ ] `crypt` sounds exactly as before; `hollow`, `glass`, and `close` are each clearly different and none clips, clicks, or sounds louder than `crypt`.
+- [ ] A production build (`pnpm --filter echo-crypt build`, then serve `dist/`) shows no select and ignores `?sounds=` and the stored key: it always sounds like the default set.
+
 ### Keyboard and pointer
 
 - [ ] From page load to clearing a level and changing settings, everything works without a mouse; Q and E turn.
@@ -1125,7 +1263,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 
 ### Reduced motion and intensity
 
-- [ ] With reduced motion: no fog drift, flicker, shake, or sliding; reveals, markers, outlines, arcs, and the door shrinking remain.
+- [ ] With reduced motion: no fog drift, flicker, shake, or sliding; reveals, markers, outlines, threat ripples (standing still), and the door shrinking remain.
 - [ ] With reduced intensity: the soft death sting, no red flash (a slow fade), no shake, quieter hunt tone and stingers.
 
 ### Deployment
@@ -1135,7 +1273,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 ## Showcase checklist
 
 - [ ] **0:00 to 0:15.** A fresh profile, volume at 0.8. Black title with "Headphones strongly recommended" (caption "Put on headphones." in the edit). Begin, skip the card, clap once facing the opening in the Antechamber: the cyan ring reveals the start room, the sarcophagus, and the hall opening, with the echoes heard in step.
-- [ ] **0:15 to 1:15.** The Ossuary or the Bell Crypt with captions on: sneak along a wall (scrape and outline), hear a wraith through a wall (the caption reads, for example, "Wraith moaning, behind left, through 2 walls", and the red arc points there), throw a stone and watch the arc move away as the wraith investigates, take the key (chime, glint), open the door (grind, outline), escape (win screen). Rehearse with the seeds as shipped so the run repeats.
+- [ ] **0:15 to 1:15.** The Ossuary or the Bell Crypt with captions on: sneak along a wall (scrape and outline), hear a wraith through a wall (the caption reads, for example, "Wraith moaning, behind left, through 2 walls", and the sound ripples at the screen edge point there), throw a stone and watch the ripples move away as the wraith investigates, take the key (chime, glint), open the door (grind, outline), escape (win screen). Rehearse with the seeds as shipped so the run repeats.
 - [ ] **2:05 to 2:30.** A 960 x 1080 window: press H in EchoCrypt to show the hearing overlay next to SonarSight. The overlay's lines and labels (perceived level, threshold, walls) are readable at that size; the voice-over line is "the wraith is a listener too".
 - [ ] The recording captures browser audio directly, so the stereo image survives.
 
@@ -1146,7 +1284,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 | Page load to readable title | At most 1 s, without waiting on sound rendering (R2.6) |
 | Begin to the level card and toll | At most 0.3 s when the bank is ready |
 | Level card | 1.6 s, any key skips; ambience fades in over 2 s |
-| First hint | "Space to clap" fades in after 2 s of play in level 1, until the first clap; then "W A S D to move, Q and E or the mouse to turn", until the player has moved 3 m |
+| First hint | While the guide is not done, "W A S D to move. Q and E or the mouse to turn. Space to clap." fades in after 2 s of play in level 1, until the player has clapped once and moved 3 m; the first clap (it adds 0.35 to the noise meter, past 0.15) then shows the noise hint above the noise bar for 8 s of play without stopping the game, and the first wraith waves show the wave hint on the centered line (R20.3). With the guide done, no hint shows |
 | Clap response | The clap layers start in the frame after the step that handled the key (at most about 33 ms at 60 Hz); the nearest echo follows its wall's reveal |
 | Calm opening | No active wraith and nothing louder than the clap before the key is taken |
 | By 30 s | A first-time tester has clapped at least twice and found the opening or the locked door (observed in the playtest) |
@@ -1173,7 +1311,7 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 | R9 | Properties 4, 5, and 9; `wraith` and `nav` example tests |
 | R10 | `sim` stones example tests; game-feel checklist |
 | R11 | Property 2 (R11.8); `sim` key, door, end example tests |
-| R12 | Property 7 (cue bounds); `threat` and `captions` example tests; visual, sound-off checklist; audio checklist (R12.1) |
+| R12 | Properties 7 (cue bounds of the retained `threatCues`) and 10 (the shared helpers and `threatCues` never dim or cool as a wraith nears); `threat` and `captions` example tests; visual, sound-off checklist (the ripples and the hunting rhythm, which no automated test covers); audio checklist (R12.1) |
 | R13 | Properties 7 and 8; `mixer`, `variants`, `murmur`, `audio-plan`, and `synth/recipes` example tests; audio checklist |
 | R14 | Property 7; `settings` example tests; audio and reduced-intensity checklists |
 | R15 | Visual design section; reduced-motion and keyboard checklists |
@@ -1181,6 +1319,8 @@ Run in the latest Chrome, Edge, and Firefox on Windows unless an item names one 
 | R17 | `levels` example tests; game-feel checklist |
 | R18 | `hearing-overlay` example tests; showcase checklist and first-30-seconds targets |
 | R19 | Deployment checklist; review of `pages.yml`, `site/index.html`, and the app README |
+| R20 | Property 11; `guide` and `settings` example tests; first-time guide checklist; first-30-seconds targets |
+| R21 | `sound-sets` and `synth/recipes` example tests; sound sets checklist (including the production build check) |
 
 ## Open questions
 
@@ -1203,3 +1343,7 @@ These are decisions this design made beyond the requirements. Each has a default
 15. **Attempt numbering** starts at 0 and is per session; it is not stored.
 16. **Bell Crypt has one wraith**, as R17.1 says; a second, key-activated wraith would raise the climax but changes the level's lesson.
 17. **Celeste screenshots.** When provided, their values replace the shared defaults in the sound table, the snapshot table, and `config.ts` (R13.14).
+18. **Threat cue size (resolved).** The core renderer draws every direction cue as a half circle of radius 28 and width 4 canvas pixels, which do not scale with the device pixel ratio, so the cue was too small on a 150 % or 200 % display. The game no longer uses it: the ripples are drawn by `drawThreatWaves` on the overlay canvas, which knows the device pixel ratio, so they keep their size in CSS pixels and no core API change is needed. The look (`WAVE_*` in `view.ts`) is the owner's to tune. `threatCues`, `huntPulse`, and the `HUNT_PULSE_*` constants are kept and tested but unused by the game; if the owner keeps the ripples, they can be removed together with their tests.
+19. **Guide order and scope.** The guide runs in level 1 only. The controls line shows first (after 2 s), which keeps the storyboard's first clap early (R18); the noise hint and the wave hint show when their trigger happens, and the wake card when the key is taken. It ends on clearing level 1, on a skip, or through the settings checkbox, and a loss alone does not end it. The card and the hints repeat after a page reload if the guide was not finished.
+20. **Hunting under reduced motion.** With `prefers-reduced-motion` the ripples stand still in a fixed pose, so a hunting wraith's faster ripples are not shown, and a sound-off player with reduced motion on cannot tell a hunter from a patroller at the same distance by the ripples (R12.6). Direction and distance still read, and the hunt tone and the hearing overlay (H) still tell a hunter apart. The earlier pulse stayed under reduced motion because it carried this information (R15.6). If the owner wants that back, a slow, small ripple motion for hunting wraiths only is the smallest change; the owner judges it in the reduced-motion checklist.
+21. **Sound sets in production.** Choosing a set is a development aid; a production build always plays `DEFAULT_SOUND_SET`, which is `crypt` until the owner's listening pass picks a favorite. The other sets stay in the bundle as a few numbers, so promoting one is a one-constant change.

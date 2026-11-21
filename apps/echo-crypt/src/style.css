@@ -130,7 +130,9 @@ kbd { font-family: var(--mono); font-size: 0.85rem; border: 1px solid #3a3440; b
 .settings label { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .settings input[type="range"] { width: 180px; accent-color: var(--bone); }
 .settings input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--bone); }
+.settings select { font: inherit; color: var(--bone); background: var(--crypt); border: 1px solid #2a2530; border-radius: 8px; padding: 6px 10px; max-width: 220px; }
 .settings .note { color: var(--ash); font-size: 0.9rem; margin: 0; }
+.settings > button { align-self: flex-end; }
 
 .progress { margin-top: 16px; text-align: center; color: var(--ash); }
 progress { width: 240px; accent-color: var(--bone); }
@@ -178,6 +180,11 @@ progress { width: 240px; accent-color: var(--bone); }
 .hud-overlay { right: 24px; top: 20px; color: var(--ash); }
 .hud-hint { left: 50%; top: 22%; transform: translateX(-50%); color: var(--bone); font-family: system-ui, sans-serif; font-size: 16px; opacity: 0; transition: opacity 600ms ease; white-space: nowrap; }
 .hud-hint.shown { opacity: 0.85; }
+/* Light guide hints. The look is the owner's: the hooks are .hud-hint.shown, .hud-noise-hint.shown, and .hud-noise.guided. */
+.hud-noise-hint { left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: 40em; text-align: center; color: var(--ash); font-family: system-ui, sans-serif; font-size: 15px; opacity: 0; transition: opacity 300ms ease; pointer-events: none; }
+.hud-noise-hint.shown { opacity: 0.9; }
+.hud-noise.guided { outline: 1px solid var(--bone); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .hud-hint, .hud-noise-hint { transition: none; } }
 .hud-door { left: 50%; bottom: 40px; transform: translateX(-50%); color: var(--door); }
 
 .captions { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
@@ -202,6 +209,12 @@ dialog.win .title { animation: win-glow 1.6s var(--ease-out) both, candle 2.7s l
 @keyframes win-glow { from { opacity: 0; text-shadow: 0 0 0 rgba(217, 164, 65, 0); } to { opacity: 1; } }
 dialog.lose .title { color: var(--bone); }
 
+/* Guide card (R20.4, R20.8): seen a few times per page load, so a short opacity fade only. */
+#dlg-guide { max-width: 30em; }
+#dlg-guide p { margin: 0 0 20px; }
+#dlg-guide[open] { animation: guide-in 150ms var(--ease-out); }
+@keyframes guide-in { from { opacity: 0; } to { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   :root { --screen-fade: 150ms; }
   .fog-layer.a, .fog-layer.b { animation: none; }
@@ -209,4 +222,6 @@ dialog.lose .title { color: var(--bone); }
   .stage.shake { animation: none; }
   dialog[open] { animation: fade 150ms ease; }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  /* R20.8: the guide card appears without any animation (the id selector outranks `dialog[open]`). */
+  #dlg-guide[open] { animation: none; }
 }

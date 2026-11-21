@@ -197,7 +197,7 @@ describe('stepWraith', () => {
   it.each([
     { mode: 'patrol', speedScale: 0.5, metersPerSecond: 0.5 },
     { mode: 'investigate', speedScale: 1, metersPerSecond: 1.6 },
-    { mode: 'hunt', speedScale: 1.5, metersPerSecond: 3.9 },
+    { mode: 'hunt', speedScale: 1.5, metersPerSecond: 3.75 },
   ] as const)('moves at the $mode speed times speedScale $speedScale: $metersPerSecond m/s', ({ mode, speedScale, metersPerSecond }) => {
     const s = spec({ speedScale });
     const goal = { x: 8.25, y: 5.25 };

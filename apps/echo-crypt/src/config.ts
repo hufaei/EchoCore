@@ -67,7 +67,7 @@ export const DOOR_LOUDNESS = 0.3;
 // Wraiths
 export const WRAITH_RADIUS_METERS = 0.35;
 export const DEFAULT_HEARING_THRESHOLD = 0.02;
-export const WRAITH_SPEED_METERS_PER_SECOND = { patrol: 1.0, investigate: 1.6, hunt: 2.6 } as const;
+export const WRAITH_SPEED_METERS_PER_SECOND = { patrol: 1.0, investigate: 1.6, hunt: 2.5 } as const;
 export const PATROL_PAUSE_SECONDS = 1.5;
 export const PATROL_ARRIVAL_METERS = 0.05;
 export const TARGET_REACHED_METERS = 0.3;
@@ -84,15 +84,45 @@ export const CATCH_METERS = 0.6;
 // Navigation
 export const CELL_METERS = 0.5;
 
-// Threat cue
+// Threat cue (R12.2, R12.6)
 export const THREAT_RANGE_METERS = 10;
-export const THREAT_MAX_STRENGTH = 0.55;
-export const THREAT_MODE_WEIGHT = { patrol: 0.5, investigate: 0.75, hunt: 1 } as const;
+/** Strength a wraith at the range edge would have without the fade-in; it grows linearly to 1 at 0 m. */
+export const THREAT_STRENGTH_FLOOR = 0.45;
+/** Length of the fade-in from strength 0 at the range edge, so a wraith crossing 10 m does not pop in. */
+export const THREAT_FADE_IN_METERS = 1.5;
+/** Color stops from far to near; the cue color blends linearly per channel between neighbours. */
+export const THREAT_COLOR_STOPS = [
+  { distanceMeters: THREAT_RANGE_METERS, color: '#7d1228' },
+  { distanceMeters: 5, color: '#b3122e' },
+  { distanceMeters: 0, color: '#ff4a3a' },
+] as const;
+/** The hunt pulse swings `HUNT_PULSE_SWING` either side of `HUNT_PULSE_MID`: 0.6 to 1 of the steady strength. */
+export const HUNT_PULSE_MID = 0.8;
+export const HUNT_PULSE_SWING = 0.2;
+export const HUNT_PULSE_HZ = 1.5;
+
+// Guide (R20)
+/** The noise meter value at which the noise hint starts. */
+export const GUIDE_NOISE_HINT_AT = 0.15;
+/** How long the noise hint shows, in seconds of play. */
+export const GUIDE_NOISE_HINT_SECONDS = 8;
+/** How long the sound-wave hint shows after the first wave appears, in seconds of play. */
+export const GUIDE_WAVE_HINT_SECONDS = 8;
+/** Play time in level 1 before the controls hint appears. */
+export const GUIDE_HINT_DELAY_SECONDS = 2;
+/** Distance moved after the first clap that ends the controls hint. */
+export const GUIDE_MOVED_METERS = 3;
 
 // View
 export const PIXELS_PER_METER_CSS = 28;
 export const SONAR_HOLD_SECONDS = 0.3;
 export const SONAR_FADE_SECONDS = 1.2;
+/**
+ * A guide card waits this long after the last clap (R20.4): the ring needs `CLAP_MAX_DISTANCE_METERS * delayPerMeter`
+ * to reach the farthest hit, which then holds and fades, so the reveal has ended everywhere. Reduced motion halves
+ * the fade, so this is an upper bound.
+ */
+export const GUIDE_CARD_AFTER_CLAP_SECONDS = CLAP_MAX_DISTANCE_METERS * GAME_TUNING.delayPerMeter + SONAR_HOLD_SECONDS + SONAR_FADE_SECONDS;
 
 // Palette (canvas drawing; CSS tokens mirror these in style.css)
 export const COLOR = {

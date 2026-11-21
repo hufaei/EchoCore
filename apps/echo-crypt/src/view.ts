@@ -1,12 +1,14 @@
 /**
  * View adapter: canvas sizing, the core sonar renderer, and the overlay canvas (markers, outlines,
- * glints, the player, and the hearing overlay). Wraiths are drawn only by the hearing overlay.
+ * glints, the player, the wraiths' sound ripples at the screen edge, and the hearing overlay).
+ * A wraith itself is drawn only by the hearing overlay.
  */
 import { createSonarRenderer, hitOpacity, worldToScreen } from '@jltnoorg/echocore';
 import type { Listener, SonarRenderer, Vec2 } from '@jltnoorg/echocore';
 import { COLOR, PIXELS_PER_METER_CSS, SONAR_FADE_SECONDS, SONAR_HOLD_SECONDS, WRAITH_RADIUS_METERS } from './config';
 import type { HearingOverlayModel } from './hearing-overlay';
 import { PULSE_SPEED } from './reveal';
+import type { ThreatWave } from './threat';
 import type { MarkerReveal } from './reveal';
 
 export interface Outline {
@@ -29,6 +31,8 @@ export interface OverlayFrame {
   readonly doorOpening: Outline | null;
   readonly keyGlint: { readonly position: Vec2; readonly at: number } | null;
   readonly scrapes: readonly Outline[];
+  /** One entry per wraith in range, drawn as ripples of sound at the screen edge. */
+  readonly threats: readonly ThreatWave[];
   readonly hearing: HearingOverlayModel | null;
 }
 
@@ -41,6 +45,38 @@ export interface GameView {
   draw(frame: OverlayFrame): void;
   dispose(): void;
 }
+
+/** A `#rrggbb` color as a CSS `rgba()` color with the given opacity. */
+function withAlpha(hex: string, alpha: number): string {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.min(1, Math.max(0, alpha)).toFixed(3)})`;
+}
+
+// The ripples a wraith's sound sends toward the player (CSS pixels unless named otherwise). The look is the owner's to tune.
+const WAVE_RINGS = 3;
+const WAVE_EDGE_MARGIN_PX = 40;
+const WAVE_START_RADIUS_PX = 10;
+/** How far a ripple travels from its source: short when the wraith is far, long when it is near. */
+const WAVE_MIN_REACH_PX = 70;
+const WAVE_MAX_REACH_PX = 260;
+/** A ripple never travels farther than this share of the way from its source to the player. */
+const WAVE_MAX_REACH_SHARE = 0.6;
+/** Opacity of the clearest ripple of the farthest wraith that still shows; 1 for a wraith on top of you. */
+const WAVE_MIN_CLARITY = 0.22;
+const WAVE_MIN_WIDTH_PX = 1.2;
+const WAVE_WIDTH_RANGE_PX = 5.5;
+/** Half the angle a ripple spans, in radians: narrow when far, wide when near. */
+const WAVE_MIN_HALF_ANGLE = 0.5;
+const WAVE_MAX_HALF_ANGLE = 0.85;
+/** Seconds one ripple takes from birth to gone; a hunting wraith's come twice as fast. */
+const WAVE_PERIOD_SECONDS = 1.8;
+const WAVE_HUNT_PERIOD_SECONDS = 0.9;
+/** The first share of a ripple's life spent fading in, so it never pops. */
+const WAVE_FADE_IN_SHARE = 0.12;
+/** Where the ripples rest when motion is reduced: the same glyph, standing still. */
+const WAVE_STATIC_PHASES = [0.18, 0.5, 0.82] as const;
+/** Spread between two wraiths' ripples so they do not beat in lockstep. */
+const WAVE_PHASE_SPREAD = 0.37;
 
 const SCRAPE_SECONDS = 0.5;
 const FLASH_SECONDS = 0.6;
@@ -143,6 +179,74 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
     overlay.stroke();
   }
 
+  /**
+   * Each wraith's sound as ripples that leave the screen edge in its direction and travel toward the
+   * player, like the clap's rings turned around. The edge position gives the direction (the view is
+   * heading-up, so the top is ahead). Closeness gives the rest: clearer, thicker, wider ripples that
+   * travel farther. A hunting wraith's ripples come twice as fast. With reduced motion the ripples
+   * stand still in a fixed, clear pose.
+   */
+  function drawThreatWaves(threats: readonly ThreatWave[], w: number, h: number, now: number): void {
+    const cx = w / 2;
+    const cy = h / 2;
+    const margin = WAVE_EDGE_MARGIN_PX * dpr;
+    threats.forEach((threat, index) => {
+      const c = threat.closeness;
+      // Screen direction of the bearing: positive bearing is to the right of the heading, which is up.
+      const dx = Math.sin(threat.bearing);
+      const dy = -Math.cos(threat.bearing);
+      const reachX = dx === 0 ? Infinity : ((dx > 0 ? w - margin : margin) - cx) / dx;
+      const reachY = dy === 0 ? Infinity : ((dy > 0 ? h - margin : margin) - cy) / dy;
+      const edge = Math.min(reachX, reachY);
+      const sourceX = cx + dx * edge;
+      const sourceY = cy + dy * edge;
+      const clarity = WAVE_MIN_CLARITY + (1 - WAVE_MIN_CLARITY) * c;
+      const baseWidth = (WAVE_MIN_WIDTH_PX + WAVE_WIDTH_RANGE_PX * c) * dpr;
+      const halfAngle = WAVE_MIN_HALF_ANGLE + (WAVE_MAX_HALF_ANGLE - WAVE_MIN_HALF_ANGLE) * c;
+      const reach = Math.min((WAVE_MIN_REACH_PX + (WAVE_MAX_REACH_PX - WAVE_MIN_REACH_PX) * c) * dpr, edge * WAVE_MAX_REACH_SHARE);
+      const period = threat.hunting ? WAVE_HUNT_PERIOD_SECONDS : WAVE_PERIOD_SECONDS;
+      // The arcs bulge toward the player: they are the player-facing part of circles around the source.
+      const towardPlayer = Math.atan2(-dy, -dx);
+      let leadPhase: number = WAVE_STATIC_PHASES[0];
+      for (let k = 0; k < WAVE_RINGS; k++) {
+        const phase = reducedMotion ? WAVE_STATIC_PHASES[k] ?? 0.5 : (now / period + k / WAVE_RINGS + index * WAVE_PHASE_SPREAD) % 1;
+        if (k === 0) leadPhase = phase;
+        // Strong ease-out: the ripple leaves fast and settles, as the DOM's cubic-bezier(0.23, 1, 0.32, 1) would.
+        const radius = WAVE_START_RADIUS_PX * dpr + reach * (1 - (1 - phase) ** 4);
+        const fadeIn = Math.min(1, phase / WAVE_FADE_IN_SHARE);
+        const alpha = clarity * fadeIn * fadeIn * (3 - 2 * fadeIn) * (1 - phase) ** 1.5;
+        if (alpha < 0.01) continue;
+        const a0 = towardPlayer - halfAngle;
+        const a1 = towardPlayer + halfAngle;
+        // The crest is clearest facing the player and thins out toward both tips.
+        const crest = overlay.createLinearGradient(
+          sourceX + Math.cos(a0) * radius, sourceY + Math.sin(a0) * radius,
+          sourceX + Math.cos(a1) * radius, sourceY + Math.sin(a1) * radius,
+        );
+        crest.addColorStop(0, withAlpha(threat.color, 0));
+        crest.addColorStop(0.5, withAlpha(threat.color, alpha));
+        crest.addColorStop(1, withAlpha(threat.color, 0));
+        overlay.strokeStyle = crest;
+        overlay.shadowColor = withAlpha(threat.color, alpha * 0.9);
+        overlay.shadowBlur = (4 + 8 * c) * dpr;
+        overlay.lineWidth = baseWidth * (1 - 0.5 * phase);
+        overlay.lineCap = 'round';
+        overlay.beginPath();
+        overlay.arc(sourceX, sourceY, radius, a0, a1);
+        overlay.stroke();
+      }
+      // The source beats with each new ripple, so the eye finds where the sound comes from.
+      overlay.shadowBlur = 0;
+      overlay.fillStyle = withAlpha(threat.color, clarity * (0.55 + 0.45 * (1 - leadPhase) ** 2));
+      overlay.beginPath();
+      overlay.arc(sourceX, sourceY, (2 + 2.5 * c) * dpr, 0, 2 * Math.PI);
+      overlay.fill();
+    });
+    // Other overlay drawing expects the defaults.
+    overlay.shadowBlur = 0;
+    overlay.lineCap = 'butt';
+  }
+
   function drawHearing(listener: Listener, model: HearingOverlayModel): void {
     overlay.font = `${12 * dpr}px ui-monospace, "Cascadia Mono", Consolas, monospace`;
     overlay.textAlign = 'center';
@@ -240,6 +344,7 @@ export function createView(sonarCanvas: HTMLCanvasElement, overlayCanvas: HTMLCa
       overlay.closePath();
       overlay.fill();
 
+      drawThreatWaves(frame.threats, w, h, now);
       if (frame.hearing !== null) drawHearing(listener, frame.hearing);
       overlay.globalAlpha = 1;
     },

@@ -276,10 +276,11 @@ describe('gains sent to the engine', () => {
           ),
           mode: fc.constantFrom(...MODES),
         }), { maxLength: 4 }),
-        (listener, ws) => {
+        fc.double({ min: 0, max: 1e6, noNaN: true }),
+        (listener, ws, nowSeconds) => {
           const wraiths = ws.map((w) => ({ position: { x: listener.position.x + w.offset.x, y: listener.position.y + w.offset.y }, mode: w.mode }));
-          for (const cue of threatCues(listener, wraiths)) {
-            expect(cue.strength >= 0 && cue.strength <= 0.55, `strength ${cue.strength}`).toBe(true);
+          for (const cue of threatCues(listener, wraiths, nowSeconds)) {
+            expect(cue.strength >= 0 && cue.strength <= 1, `strength ${cue.strength}`).toBe(true);
           }
         },
       ),

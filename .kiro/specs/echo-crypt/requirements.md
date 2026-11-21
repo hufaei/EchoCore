@@ -39,9 +39,13 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 | Snapshot | A timed set of bus factors in `[0, 1]` (and optional low-pass caps) applied at a key moment |
 | Variant pool | 2 to 4 pre-rendered versions of one sound, played in shuffle order |
 | Murmur machine | The syllable scheduler that makes wraith whispers (shared conventions, sound-craft rule 7) |
-| Threat cue | The faint red arc on the screen edge that points toward a nearby active wraith |
+| Threat cue | The wraith's sound drawn as ripples that leave the screen edge in the direction of a nearby active wraith and travel toward the player; they get clearer, thicker, longer, and hotter in color as the wraith gets closer, and come twice as fast while it hunts (R12.2, R12.6) |
 | Hearing overlay | An optional debug view, off by default, that draws what each wraith hears |
 | Reduced intensity | A setting that softens scares (R14.4) |
+| Guide | The first-time guidance of level 1: three light hints, one freezing card, and a tip on the lose screen (R20) |
+| Guide card | A short text panel that freezes the simulation until the player continues; used only where reading could cost the player, which is the wake card when the key is taken (R20.4) |
+| Light hint | A short line in the HUD that explains something without pausing the game, taking focus, or blocking input, and hides itself: the controls line, the noise hint, and the wave hint (R20.3) |
+| Sound set | A named transformation of the sound recipes that gives the whole game a different character; a development aid (R21) |
 
 ## Out of scope
 
@@ -172,7 +176,7 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 3. WHILE patrolling, a wraith SHALL walk its patrol points in order, cyclically, at 1.0 m/s, and SHALL pause at each point for 1.5 s plus a random extra time in `[0, 1)` s from the simulation's random generator.
 4. WHEN a patrolling wraith hears a sound, THE wraith SHALL change to `investigate` with the loudest heard sound's position as its target.
 5. WHILE investigating, a wraith SHALL move toward its target at 1.6 m/s and SHALL retarget to the loudest sound it hears. WHEN it has heard the player's presence in every step for 0.75 s, it SHALL change to `hunt`. WHEN it has reached its target and heard nothing for 3.0 s, it SHALL change to `patrol` and continue from its nearest patrol point.
-6. WHILE hunting, a wraith SHALL move toward the player at 2.6 m/s while it hears the player. WHEN the loudest sound it hears is not the player, it SHALL change to `investigate` with that sound as target. WHEN it has not heard the player for 1.0 s, it SHALL change to `investigate` with the player's last heard position as target.
+6. WHILE hunting, a wraith SHALL move toward the player at 2.5 m/s while it hears the player. WHEN the loudest sound it hears is not the player, it SHALL change to `investigate` with that sound as target. WHEN it has not heard the player for 1.0 s, it SHALL change to `investigate` with the player's last heard position as target.
 7. A wraith's speeds SHALL be multiplied by its `speedScale` (default 1).
 8. THE simulation SHALL build a nav grid of 0.5 m cells over the scene bounds, in which a cell is walkable exactly when its center is at least the wraith radius (0.35 m) from every wall of the active scene, and in which two cells are connected when they are 4- or 8-neighbors, both walkable, a diagonal step has both orthogonal neighbors walkable, and the segment between their centers crosses no wall.
 9. THE simulation SHALL find wraith paths with A* on the nav grid, returning a shortest connected path when the goal is reachable and none otherwise. WHEN a target is unreachable, the wraith SHALL go to the reachable cell nearest the target.
@@ -208,10 +212,11 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 **User story:** As a player, I want every danger to be perceivable, so that a loss feels like my mistake and the game still works with the sound off.
 
 1. FOR every active wraith, THE game SHALL play its moan loop, footsteps, and whispers at its position through core cues, so that they are muffled through walls, and SHALL add a rising hunt tone while any wraith hunts.
-2. FOR every active wraith within 10 m of the player, THE game SHALL draw a red threat cue on the screen edge at the wraith's relative bearing, whether or not a wall is between them, with a strength in `[0, 0.55]` that grows as the wraith gets closer and is highest while it hunts.
+2. FOR every active wraith within 10 m of the player, THE game SHALL draw the wraith's sound as red threat ripples that leave the screen edge at the wraith's relative bearing and travel toward the player, whether or not a wall is between them. The wraith's closeness SHALL be 0 at 10 m, SHALL fade in over the outermost 1.5 m, and SHALL then grow as the wraith gets closer to 1 at 0 m. Closeness SHALL set the ripples' clarity (opacity), thickness, reach, and spread; their color SHALL move from a deep red at 10 m through blood red at 5 m to a bright scarlet at 0 m. Distance alone sets all of these, so clearer, thicker, hotter ripples always mean a closer wraith, whatever the wraith's mode. THE ripples SHALL be drawn on the overlay canvas, so they keep their size in CSS pixels on any display scaling (R15.7).
 3. A player with the sound off SHALL be able to finish every level: every audio event that carries spatial meaning SHALL have a visual counterpart, as listed in the design.
 4. WHERE sound captions are turned on, THE game SHALL show short text captions for spatial sounds that name the source, its direction relative to the player (for example "ahead left", "behind"), and "through a wall" when walls lie between.
 5. THE game SHALL NOT reveal wraiths by any visual means other than the threat cue and the opt-in hearing overlay (R18.2).
+6. WHILE a wraith hunts, THE game SHALL send that wraith's ripples twice as fast as those of a patrolling or investigating wraith (a ripple takes 0.9 s from birth to gone instead of 1.8 s), so that a player with the sound off can tell a hunting wraith from a patrolling one at the same distance. WHEN `prefers-reduced-motion` is set, THE ripples SHALL stand still in a fixed pose, so direction and distance still show but the faster rhythm does not (design open question 20).
 
 ### R13. Sound system
 
@@ -240,14 +245,14 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 2. THE game SHALL NOT play a sound at full scale: every buffer peaks at or below -1 dBFS, every sound level is at most 0.8, and the death sting has an attack of at least 30 ms.
 3. THE game SHALL offer a keyboard-operable volume control on the title settings and in the pause menu that calls `setMasterGain` and persists the value. The default SHALL be 0.8.
 4. WHERE reduced intensity is on, THE game SHALL use the soft death sting variant, SHALL halve the gain of the stinger bus and of the hunt tone, SHALL replace the red death flash with a slow fade, and SHALL NOT shake the screen.
-5. THE game SHALL store settings and progress (cleared levels) in `localStorage` only. WHEN stored data is missing or invalid, THE game SHALL use the default for each invalid field. WHEN storage is unavailable, THE game SHALL keep settings for the session and say that they will not be saved.
+5. THE game SHALL store settings, progress (cleared levels), and the first-time guide flag (R20.1) in `localStorage` only. WHEN stored data is missing or invalid, THE game SHALL use the default for each invalid field. WHEN storage is unavailable, THE game SHALL keep settings for the session and say that they will not be saved.
 6. THE game SHALL have no login, no server, and no analytics.
 
 ### R15. Visual presentation and accessibility
 
 **User story:** As a player and as a judge watching a video, I want a dark, gothic look that still reads clearly, so that the game feels like Kiroween and every cue is legible.
 
-1. THE play screen SHALL be almost black, with the cyan sonar reveal, the faint red threat cue, and bone-white markers and text as its only prominent colors.
+1. THE play screen SHALL be almost black, with the cyan sonar reveal, the red threat ripples (faint, thin, and short when the wraith is far, clear, thick, and long when it is near), and bone-white markers and text as its only prominent colors.
 2. THE title, pause, win, and lose screens and the level transitions SHALL use a bone-white serif title, a candle-flicker afterglow, and a slow fog vignette.
 3. THE play screen SHALL stack the core sonar canvas, an overlay canvas for the game's markers drawn with `worldToScreen`, `revealTime`, and `hitOpacity`, and a DOM HUD.
 4. THE HUD SHALL show the noise bar, the stones left, the key status, and whether the clap is ready.
@@ -291,3 +296,27 @@ Requirements use EARS wording. "THE game" means the EchoCrypt app in `apps/echo-
 2. THE repository SHALL serve a landing page from `site/index.html` at `https://hufaei.github.io/EchoCore/` that introduces EchoCore in two sentences and links both apps (SonarSight as "coming soon" until it exists) and the repository.
 3. THE game SHALL have a README in `apps/echo-crypt` that explains how to build the core and start the dev server, the controls, the level format, and the sound design, and links this spec.
 4. THE deployed game SHALL load without console errors in the latest Chrome, Edge, and Firefox.
+
+### R20. First-time guide
+
+**User story:** As a first-time player, I want the game to teach me the controls and the danger as I meet them, so that I can clear level 1 without reading a manual.
+
+1. THE game SHALL keep a "guide done" flag in `localStorage` under `echo-crypt.guideDone`. A missing, invalid, or unreadable value SHALL mean "not done".
+2. WHILE the guide is not done, THE game SHALL run the guide in level 1 (The Antechamber) and in no other level.
+3. THE guide SHALL show these three light hints in the HUD. A light hint SHALL NOT stop the game, take focus, or block any key; it SHALL sit next to what it explains (or on the centered line), hide itself, and be announced once in the live region when its text changes: (a) from 2 s after play starts until the player has clapped once and moved 3 m, on the centered line, the controls ("W A S D to move. Q and E or the mouse to turn. Space to clap."); (b) from the first time the noise meter reaches 0.15 (the first clap does it), for 8 s of play, directly above the noise bar, a line saying that the bar is the noise the player makes, that clapping and running fill it, that wraiths hear it, and that standing still lets it fall, with the bar marked as the subject while the line shows; (c) from the first time a wraith's threat ripples are drawn in the attempt, for 8 s of play, on the centered line, a line saying that the sound waves at the screen edge point to a wraith and that clearer and thicker means closer; while (c) shows it takes the place of (a). A timed hint ((b) or (c)) that ran its full 8 s SHALL NOT show again after a retry; one that a loss cut short SHALL show again. A first clap SHALL never freeze the game.
+4. THE guide SHALL freeze the simulation only where reading could cost the player, which is one guide card: the wake card, in the step the key is taken, saying that a wraith woke, that it cannot see and only hears, and to sneak (C) or run (Shift). It releases held input and waits for the player to continue, and while it is open the canvases keep drawing. THE card SHALL NOT open while a clap reveal is still showing; it waits until the reveal has faded.
+5. THE guide SHALL show the wake card at most once per page load, so a retry does not repeat it; a card that never opened because the attempt ended first does not count as shown. Checking "First-time guide" again (R20.7) starts the guide over, so the wake card and the timed hints can show again.
+6. WHEN the player is caught while the guide is not done, THE lose screen SHALL add the line "Tip: press H while playing to see what the wraith hears, then try again."
+7. THE guide SHALL become done when the player clears level 1 or skips it. The wake card SHALL have a "Skip the guide" button. THE settings screen and the pause menu SHALL have a checkbox "First-time guide" that is checked while the guide is not done; unchecking it marks the guide done, and checking it clears the flag so the owner can see the guide again.
+8. THE wake card SHALL be a native `<dialog>` with focus on its Continue button; Enter, Space, or the button continues, and Escape continues too and does not open the pause menu. Its text SHALL be readable by assistive technology, and under `prefers-reduced-motion` it SHALL appear without animation. Light hints SHALL also appear and hide without animation under `prefers-reduced-motion`.
+9. THE pause triggers of R4.8 SHALL do nothing while a guide card is open, because the game is already stopped.
+
+### R21. Sound sets (development aid)
+
+**User story:** As the owner, I want to switch between several complete sound palettes while I test locally, so that I can pick the one that sounds best without having to describe it in words.
+
+1. THE game SHALL define sound sets: pure transformations of the recipe table that keep every sound id, bus, variant count, loop length, and pitch, and change only timbre and envelope (brightness, decay, body, transient). The set `crypt` SHALL be the identity and the default. THE game SHALL ship three more sets, `hollow`, `glass`, and `close`, each audibly different from `crypt` and from each other.
+2. IN a development build (`import.meta.env.DEV`), THE game SHALL let the owner choose the set with a "Sound set" select on the settings screen and in the pause menu, or with the URL parameter `?sounds=<id>`. The choice SHALL be stored under `echo-crypt.dev.soundSet` and SHALL take effect after a page reload, which an "Apply and reload" button next to the select performs.
+3. IN a production build, THE game SHALL ignore the select, the URL parameter, and the stored key, SHALL not show the select, and SHALL always use the default set.
+4. EVERY set SHALL satisfy R13.2, R13.8, R13.9, R13.10, R14.1, and R14.2, checked by tests that run over all sets. An unknown set id SHALL fall back to the default set.
+5. Promoting the owner's favorite set to the shipped default SHALL be a change of one constant.
