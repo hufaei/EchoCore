@@ -15,8 +15,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f4b84a" alt="MIT license" /></a>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22 or later" /></a>
     <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript strict" /></a>
-    <!-- TODO: After the first npm release, replace this badge with https://img.shields.io/npm/v/@jltnoorg/echocore and link to the package. -->
-    <a href="docs/releasing.md"><img src="https://img.shields.io/badge/npm-release%20pending-cb3837?logo=npm&logoColor=white" alt="npm release pending" /></a>
+    <a href="https://www.npmjs.com/package/@jltnoorg/echocore"><img src="https://img.shields.io/npm/v/@jltnoorg/echocore" alt="npm version" /></a>
   </p>
 </div>
 
@@ -30,7 +29,7 @@ Built for **Kiroween 2026 — Skeleton Crew**, with a companion entry for **Best
 | SonarSight | [Open in the browser](https://hufaei.github.io/EchoCore/sonar-sight/) |
 | Demo video | <!-- TODO: Add the public demo video URL. --> _Link pending_ |
 | Kiroween submission | <!-- TODO: Add the Kiroween submission URL. --> _Link pending_ |
-| npm package | <!-- TODO: Add https://www.npmjs.com/package/@jltnoorg/echocore after the first release. --> _Not published yet_ |
+| npm package | [`@jltnoorg/echocore`](https://www.npmjs.com/package/@jltnoorg/echocore) |
 | Map Scout companion | <!-- TODO: Add the public echocore-map-scout repository URL. --> _Repository link pending_ |
 
 The GitHub Pages links become available after the Pages workflow has run successfully on `main`.
@@ -84,11 +83,11 @@ pnpm build
 
 ### npm package
 
-The core is prepared to publish publicly as **`@jltnoorg/echocore`**, but is not on npm yet. The release workflow uses GitHub Actions and npm trusted publishing.
+The core is available publicly as **`@jltnoorg/echocore`**. The release workflow is configured for GitHub Actions and npm trusted publishing.
 
-<!-- TODO: After publication, add the install command here:
+```sh
 npm install @jltnoorg/echocore
--->
+```
 
 See the [release guide](docs/releasing.md) for the publishing process.
 
