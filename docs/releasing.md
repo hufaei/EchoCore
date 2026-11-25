@@ -1,5 +1,7 @@
 # Releasing `@jltnoorg/echocore`
 
+**Status:** `@jltnoorg/echocore@0.1.0` was published manually on 2026-11-25. The trusted-publisher setup and token lockdown below remain owner steps.
+
 The core is published to the public npm registry by [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) when a tag `core-v<version>` is pushed. The workflow uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC), so no npm token is stored in the repository, and npm attaches provenance automatically. The apps in this repository are private and are never published; they use the core from the workspace.
 
 ## One-time setup (owner)
