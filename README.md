@@ -19,20 +19,17 @@
   </p>
 </div>
 
-Built for **Kiroween 2026 — Skeleton Crew**, with a companion entry for **Best Kiro Crew App**.
+Built for **Kiroween 2026 — Skeleton Crew**.
 
 ## Explore EchoCore
 
 | Destination | Link |
 | --- | --- |
+| Live site | [Open EchoCore](https://hufaei.github.io/EchoCore/) |
 | EchoCrypt | [Play in the browser](https://hufaei.github.io/EchoCore/echo-crypt/) |
 | SonarSight | [Open in the browser](https://hufaei.github.io/EchoCore/sonar-sight/) |
-| Demo video | <!-- TODO: Add the public demo video URL. --> _Link pending_ |
-| Kiroween submission | <!-- TODO: Add the Kiroween submission URL. --> _Link pending_ |
+| Demo video | [Watch on YouTube](https://youtu.be/tvI5623US6w) |
 | npm package | [`@jltnoorg/echocore`](https://www.npmjs.com/package/@jltnoorg/echocore) |
-| Map Scout companion | <!-- TODO: Add the public echocore-map-scout repository URL. --> _Repository link pending_ |
-
-The GitHub Pages links become available after the Pages workflow has run successfully on `main`.
 
 ## One skeleton, two applications
 
@@ -40,7 +37,7 @@ EchoCore turns a small set of spatial concepts—**walls**, **emitters**, and a 
 
 | Project | What it does |
 | --- | --- |
-| **SonarSight** | A keyboard-operable way to become familiar with a building before a visit. Learn landmarks, walk a virtual listener through the floor plan, and practice pointing toward places from memory. It is a familiarization tool, **not a navigation aid**. |
+| **SonarSight** | A keyboard-operable building preview designed to help blind and low-vision people get familiar with a layout by ear before a visit. Listen to landmarks, explore a virtual floor plan, and practice pointing toward places from memory. |
 | **EchoCrypt** | A short stealth-horror game played mostly by ear. Clap to reveal the crypt with a cyan sonar pulse, manage the noise you make, distract blind wraiths, find the key, and escape across three hand-made levels. |
 | **`@jltnoorg/echocore`** | The shared TypeScript SDK and versioned `.echocore.json` scene format. It has zero runtime dependencies and can be used independently of either app. |
 
@@ -101,12 +98,6 @@ See the [release guide](docs/releasing.md) for the publishing process.
 | `site` | The GitHub Pages landing page |
 | `docs` | Product brief, release guide, and architecture decisions |
 | `.kiro` | Specs, steering, custom agents, skills, and hooks |
-
-## Companion Crew App
-
-**`echocore-map-scout`** is a separate public repository. It turns SVG floor plans into validated `.echocore.json` scenes that SonarSight can import directly.
-
-<!-- TODO: Replace this note with the repository link once public. -->
 
 ## Built with Kiro
 
